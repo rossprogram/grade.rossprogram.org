@@ -1,0 +1,253 @@
+import { INK_RGB, MAX_STROKE_POINTS, quantizePoint, type InkTool, type PenColor } from '@grade/shared';
+import { HIGHLIGHTER_ALPHA, liveWidth, sizeCanvas } from './render.ts';
+import type { LatencyStats } from './stats.ts';
+import type { InkStore } from './store.ts';
+
+export type Tool = InkTool | 'eraser';
+export type Size = 0 | 1 | 2;
+
+export const WIDTHS: Record<InkTool, [number, number, number]> = {
+  pen: [1.2, 2, 3.5],
+  highlighter: [8, 12, 18],
+};
+
+export type InkSettings = {
+  tool: Tool;
+  color: PenColor;
+  size: Size;
+  /** Let a mouse draw, for desktop testing. Touch never draws: fingers scroll. */
+  mouseDraws: boolean;
+};
+
+/** Eraser reach in CSS pixels, independent of zoom. */
+const ERASER_RADIUS_PX = 8;
+
+type Active = {
+  pointerId: number;
+  page: number;
+  rect: DOMRect;
+  scale: number;
+  eraser: boolean;
+  tool: InkTool;
+  color: PenColor;
+  width: number;
+  points: number[];
+};
+
+/**
+ * The pen path (ARCHITECTURE.md §4.5). Listens on the scroll container and
+ * draws the in-progress stroke straight from coalesced pointer events onto a
+ * scratch canvas. Nothing touches React or Yjs until pen-up.
+ */
+export class InkInput {
+  settings: InkSettings = { tool: 'pen', color: 'purple', size: 1, mouseDraws: true };
+
+  private live = overlayCanvas();
+  private predict = overlayCanvas();
+  private liveCtx = this.live.getContext('2d', { desynchronized: true })!;
+  private predictCtx = this.predict.getContext('2d', { desynchronized: true })!;
+  private active: Active | null = null;
+
+  constructor(
+    private readonly root: HTMLElement,
+    private readonly store: InkStore,
+    private readonly stats: LatencyStats,
+  ) {
+    root.addEventListener('pointerdown', this.onDown);
+    root.addEventListener('pointermove', this.onMove);
+    root.addEventListener('pointerup', this.onUp);
+    root.addEventListener('pointercancel', this.onUp);
+    // iPadOS: stop the Pencil from scrolling or starting a selection. Fingers still scroll.
+    root.addEventListener('touchstart', this.onTouch, { passive: false });
+    root.addEventListener('touchmove', this.onTouch, { passive: false });
+    root.addEventListener('contextmenu', this.onContextMenu);
+  }
+
+  destroy() {
+    this.root.removeEventListener('pointerdown', this.onDown);
+    this.root.removeEventListener('pointermove', this.onMove);
+    this.root.removeEventListener('pointerup', this.onUp);
+    this.root.removeEventListener('pointercancel', this.onUp);
+    this.root.removeEventListener('touchstart', this.onTouch);
+    this.root.removeEventListener('touchmove', this.onTouch);
+    this.root.removeEventListener('contextmenu', this.onContextMenu);
+    this.live.remove();
+    this.predict.remove();
+  }
+
+  private onTouch = (e: TouchEvent) => {
+    for (const t of Array.from(e.changedTouches)) {
+      if ((t as Touch & { touchType?: string }).touchType === 'stylus') {
+        e.preventDefault();
+        return;
+      }
+    }
+  };
+
+  private onContextMenu = (e: Event) => {
+    if ((e.target as Element).closest('[data-page]')) e.preventDefault();
+  };
+
+  private onDown = (e: PointerEvent) => {
+    if (this.active) return;
+    const barrelEraser = e.button === 5 || (e.buttons & 32) !== 0;
+    const drawsHere =
+      e.pointerType === 'pen' || (e.pointerType === 'mouse' && this.settings.mouseDraws && e.button === 0);
+    if (!drawsHere && !barrelEraser) return;
+    const el = (e.target as Element).closest<HTMLElement>('[data-page]');
+    if (!el) return;
+    e.preventDefault();
+    try {
+      el.setPointerCapture(e.pointerId);
+    } catch {
+      // Not an active pointer (e.g. synthetic events); drawing works without capture.
+    }
+
+    const { tool: setTool, color, size } = this.settings;
+    const eraser = setTool === 'eraser' || barrelEraser;
+    const tool: InkTool = setTool === 'highlighter' ? 'highlighter' : 'pen';
+    const rect = el.getBoundingClientRect();
+    const scale = Number(el.dataset.scale); // CSS px per PDF point, as the page canvas uses
+    this.active = {
+      pointerId: e.pointerId,
+      page: Number(el.dataset.page),
+      rect,
+      scale,
+      eraser,
+      tool,
+      color,
+      width: WIDTHS[tool][size],
+      points: [],
+    };
+    this.store.undo.stopCapturing();
+    this.stats.begin(e.timeStamp);
+
+    if (!eraser) {
+      for (const [c, ctx] of [[this.live, this.liveCtx], [this.predict, this.predictCtx]] as const) {
+        if (c.parentElement !== el) el.appendChild(c);
+        const ratio = sizeCanvas(c, rect.width, rect.height);
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, c.width, c.height);
+        const k = scale * ratio;
+        ctx.setTransform(k, 0, 0, k, 0, 0);
+        ctx.strokeStyle = ctx.fillStyle = INK_RGB[color];
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        // Highlighter is drawn opaque and faded by the canvas, so overlapping segments don't darken.
+        c.style.opacity = tool === 'highlighter' ? String(HIGHLIGHTER_ALPHA) : '1';
+      }
+    }
+    this.samples([e]);
+    this.stats.record(e, 1, e.timeStamp);
+  };
+
+  private onMove = (e: PointerEvent) => {
+    const a = this.active;
+    if (!a || e.pointerId !== a.pointerId) return;
+    let evs = e.getCoalescedEvents?.() ?? [];
+    if (evs.length === 0) evs = [e];
+    this.samples(evs);
+    if (!a.eraser) this.drawPrediction(e);
+    this.stats.record(e, evs.length, evs[0]!.timeStamp);
+  };
+
+  private onUp = (e: PointerEvent) => {
+    const a = this.active;
+    if (!a || e.pointerId !== a.pointerId) return;
+    if (!a.eraser) this.commit();
+    this.clearOverlays();
+    this.stats.end();
+    this.active = null;
+  };
+
+  private samples(evs: PointerEvent[]) {
+    const a = this.active!;
+    for (const ev of evs) {
+      const x = (ev.clientX - a.rect.left) / a.scale;
+      const y = (ev.clientY - a.rect.top) / a.scale;
+      if (a.eraser) {
+        this.store.erase(this.store.hitTest(a.page, x, y, ERASER_RADIUS_PX / a.scale));
+        continue;
+      }
+      // Mice report 0.5 while pressed; pens report real pressure, but can report 0 on touchdown.
+      const pressure = ev.pointerType === 'pen' ? Math.max(0.05, ev.pressure) : 0.5;
+      const q = quantizePoint(x, y, pressure);
+      const n = a.points.length;
+      if (n >= 3 && a.points[n - 3] === q[0] && a.points[n - 2] === q[1]) continue; // no movement
+      if (n / 3 >= MAX_STROKE_POINTS) {
+        // Very long stroke: commit it and continue as a new one from the same point.
+        const tail = a.points.slice(-3);
+        this.commit();
+        a.points = tail;
+      }
+      a.points.push(...q);
+      this.drawSegment(a);
+    }
+  }
+
+  /** Draw the newest segment of the live stroke. */
+  private drawSegment(a: Active) {
+    const ctx = this.liveCtx;
+    const p = a.points;
+    const n = p.length;
+    const w = liveWidth(a.tool, a.width, p[n - 1]!);
+    if (n === 3) {
+      ctx.beginPath();
+      ctx.arc(p[0]!, p[1]!, w / 2, 0, Math.PI * 2);
+      ctx.fill();
+      return;
+    }
+    ctx.lineWidth = w;
+    ctx.beginPath();
+    ctx.moveTo(p[n - 6]!, p[n - 5]!);
+    ctx.lineTo(p[n - 3]!, p[n - 2]!);
+    ctx.stroke();
+  }
+
+  /** Predicted samples extend the leading edge only; they are redrawn every event. */
+  private drawPrediction(e: PointerEvent) {
+    const a = this.active!;
+    const ctx = this.predictCtx;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, this.predict.width, this.predict.height);
+    ctx.restore();
+    const pred = e.getPredictedEvents?.() ?? [];
+    const n = a.points.length;
+    if (pred.length === 0 || n < 3) return;
+    ctx.lineWidth = liveWidth(a.tool, a.width, a.points[n - 1]!);
+    ctx.beginPath();
+    ctx.moveTo(a.points[n - 3]!, a.points[n - 2]!);
+    for (const ev of pred) ctx.lineTo((ev.clientX - a.rect.left) / a.scale, (ev.clientY - a.rect.top) / a.scale);
+    ctx.stroke();
+  }
+
+  private commit() {
+    const a = this.active!;
+    if (a.points.length === 0) return;
+    this.store.add({
+      page: a.page,
+      tool: a.tool,
+      color: a.color,
+      width: a.width,
+      points: a.points,
+      author: this.store.author,
+      at: Date.now(),
+    });
+  }
+
+  private clearOverlays() {
+    for (const [c, ctx] of [[this.live, this.liveCtx], [this.predict, this.predictCtx]] as const) {
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, c.width, c.height);
+      ctx.restore();
+    }
+  }
+}
+
+function overlayCanvas(): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.className = 'ink-overlay';
+  return c;
+}

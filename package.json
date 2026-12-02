@@ -1,0 +1,14 @@
+{
+  "name": "grade-rossprogram",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm -w @grade/client run dev",
+    "build": "npm -w @grade/client run build",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present"
+  }
+}
