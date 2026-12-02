@@ -271,8 +271,15 @@ independent of everything above:
 - The in-progress stroke is drawn straight from `getCoalescedEvents()` to a
   scratch canvas on each event, with predicted events used for the leading
   segment only. Nothing touches React state or Yjs until pen-up.
-- On pen-up the stroke is outlined with perfect-freehand, committed to the
-  page canvas, and written to `strokes`.
+- The live stroke and the committed stroke share one geometry
+  (`client/src/ink/geometry.ts`), so nothing changes shape at pen-up: a disc
+  per sample with the tangent hull between neighbours, after a causal
+  smoothing filter applied at render time to the stored raw samples. The live
+  path draws one disc and hull per sample; the short tail from the smoothed
+  curve to the raw pen position, and the predicted samples, are redrawn every
+  event. On pen-up the stroke is written to `strokes` and painted on the page
+  canvas as one nonzero-filled path. **(new)** This replaces perfect-freehand,
+  whose final outline differed visibly from any incremental live drawing.
 - Remote strokes arrive through a Yjs observer and are painted incrementally;
   a full redraw happens only on erase, undo or zoom.
 

@@ -11,7 +11,6 @@
   "dependencies": {
     "@grade/shared": "*",
     "pdfjs-dist": "^6.5.438",
-    "perfect-freehand": "^1.2.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "yjs": "^13.6.33"

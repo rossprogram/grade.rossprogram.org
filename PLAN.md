@@ -158,7 +158,7 @@ Screen mocks: https://claude.ai/artifact/34wsMWLufDdEVcwtkvnTZ4
 | Email and login | SES, emailed one-time codes |
 | Realtime | Yjs, one document per feedback layer, over WebSocket, persisted to Postgres |
 | Client | React, Vite, pdf.js, KaTeX, CodeMirror |
-| Pen | Pointer Events, perfect-freehand, canvas overlay per page |
+| Pen | Pointer Events, own stroke geometry (disc-and-tangent outline), canvas overlay per page |
 | TeX | AWS Lambda container image with full TeX Live |
 | Splitting | Claude Haiku |
 

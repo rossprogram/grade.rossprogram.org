@@ -1,5 +1,6 @@
 import { INK_RGB, MAX_STROKE_POINTS, quantizePoint, type InkTool, type PenColor } from '@grade/shared';
-import { HIGHLIGHTER_ALPHA, liveWidth, sizeCanvas } from './render.ts';
+import { addCapsule, Smoother, tailSample, type Sample } from './geometry.ts';
+import { HIGHLIGHTER_ALPHA, sizeCanvas } from './render.ts';
 import type { LatencyStats } from './stats.ts';
 import type { InkStore } from './store.ts';
 
@@ -32,6 +33,10 @@ type Active = {
   color: PenColor;
   width: number;
   points: number[];
+  /** Same smoothing the committed path applies, so live and committed geometry are identical. */
+  smoother: Smoother;
+  /** Last smoothed sample drawn on the live canvas. */
+  last: Sample | null;
 };
 
 /**
@@ -118,6 +123,8 @@ export class InkInput {
       color,
       width: WIDTHS[tool][size],
       points: [],
+      smoother: new Smoother(tool, WIDTHS[tool][size]),
+      last: null,
     };
     this.store.undo.stopCapturing();
     this.stats.begin(e.timeStamp);
@@ -130,10 +137,8 @@ export class InkInput {
         ctx.clearRect(0, 0, c.width, c.height);
         const k = scale * ratio;
         ctx.setTransform(k, 0, 0, k, 0, 0);
-        ctx.strokeStyle = ctx.fillStyle = INK_RGB[color];
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        // Highlighter is drawn opaque and faded by the canvas, so overlapping segments don't darken.
+        ctx.fillStyle = INK_RGB[color];
+        // Highlighter is drawn opaque and faded by the canvas, so overlapping capsules don't darken.
         c.style.opacity = tool === 'highlighter' ? String(HIGHLIGHTER_ALPHA) : '1';
       }
     }
@@ -147,7 +152,7 @@ export class InkInput {
     let evs = e.getCoalescedEvents?.() ?? [];
     if (evs.length === 0) evs = [e];
     this.samples(evs);
-    if (!a.eraser) this.drawPrediction(e);
+    if (!a.eraser) this.drawLeadingEdge(e);
     this.stats.record(e, evs.length, evs[0]!.timeStamp);
   };
 
@@ -178,48 +183,53 @@ export class InkInput {
         // Very long stroke: commit it and continue as a new one from the same point.
         const tail = a.points.slice(-3);
         this.commit();
-        a.points = tail;
+        a.points = [];
+        a.smoother = new Smoother(a.tool, a.width);
+        a.last = null;
+        this.addSample(a, tail[0]!, tail[1]!, tail[2]!);
       }
-      a.points.push(...q);
-      this.drawSegment(a);
+      this.addSample(a, q[0], q[1], q[2]);
     }
   }
 
-  /** Draw the newest segment of the live stroke. */
-  private drawSegment(a: Active) {
+  /** Record a raw sample and draw its capsule on the live canvas. */
+  private addSample(a: Active, x: number, y: number, p: number) {
+    a.points.push(x, y, p);
+    const cur = a.smoother.push(x, y, p);
     const ctx = this.liveCtx;
-    const p = a.points;
-    const n = p.length;
-    const w = liveWidth(a.tool, a.width, p[n - 1]!);
-    if (n === 3) {
-      ctx.beginPath();
-      ctx.arc(p[0]!, p[1]!, w / 2, 0, Math.PI * 2);
-      ctx.fill();
-      return;
-    }
-    ctx.lineWidth = w;
     ctx.beginPath();
-    ctx.moveTo(p[n - 6]!, p[n - 5]!);
-    ctx.lineTo(p[n - 3]!, p[n - 2]!);
-    ctx.stroke();
+    addCapsule(ctx, a.last, cur);
+    ctx.fill();
+    a.last = cur;
   }
 
-  /** Predicted samples extend the leading edge only; they are redrawn every event. */
-  private drawPrediction(e: PointerEvent) {
+  /**
+   * Redrawn every event: the short tail from the smoothed curve to the pen's
+   * raw position (the same tail the committed stroke ends with), then the
+   * browser's predicted samples ahead of the pen.
+   */
+  private drawLeadingEdge(e: PointerEvent) {
     const a = this.active!;
     const ctx = this.predictCtx;
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, this.predict.width, this.predict.height);
     ctx.restore();
-    const pred = e.getPredictedEvents?.() ?? [];
     const n = a.points.length;
-    if (pred.length === 0 || n < 3) return;
-    ctx.lineWidth = liveWidth(a.tool, a.width, a.points[n - 1]!);
+    if (!a.last || n < 3) return;
     ctx.beginPath();
-    ctx.moveTo(a.points[n - 3]!, a.points[n - 2]!);
-    for (const ev of pred) ctx.lineTo((ev.clientX - a.rect.left) / a.scale, (ev.clientY - a.rect.top) / a.scale);
-    ctx.stroke();
+    let prev = a.last;
+    const tail = tailSample(prev, a.points[n - 3]!, a.points[n - 2]!);
+    if (tail) {
+      addCapsule(ctx, prev, tail);
+      prev = tail;
+    }
+    for (const ev of e.getPredictedEvents?.() ?? []) {
+      const next = { x: (ev.clientX - a.rect.left) / a.scale, y: (ev.clientY - a.rect.top) / a.scale, r: prev.r };
+      addCapsule(ctx, prev, next);
+      prev = next;
+    }
+    ctx.fill();
   }
 
   private commit() {
