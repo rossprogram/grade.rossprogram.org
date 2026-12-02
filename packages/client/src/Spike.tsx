@@ -9,7 +9,7 @@ import { Viewer } from './Viewer.tsx';
 
 const ZOOM_STEP = 1.25;
 
-export function App() {
+export default function Spike() {
   const [pdf, setPdf] = useState<LoadedPdf | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [store, setStore] = useState<InkStore | null>(null);
@@ -204,7 +204,7 @@ export function App() {
         )}
         {side === 'right' && toolbar}
       </main>
-      <pre className="stats" ref={statsRef} hidden={!showStats}>
+      <pre className="latency" ref={statsRef} hidden={!showStats}>
         Draw a stroke to measure latency.
       </pre>
     </div>

@@ -1,0 +1,84 @@
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import Fastify, { type FastifyInstance } from 'fastify';
+import cookie from '@fastify/cookie';
+import fastifyStatic from '@fastify/static';
+import { idParamsOf, resolveAccess } from './access.ts';
+import { loadSession, SESSION_COOKIE } from './auth.ts';
+import type { Config } from './config.ts';
+import type { Pool } from './db.ts';
+import { forbidden, HttpError, notFound, unauthorized } from './http.ts';
+import type { Jobs } from './jobs.ts';
+import type { Mailer } from './mail.ts';
+import { assignmentRoutes } from './routes/assignments.ts';
+import { authRoutes } from './routes/auth.ts';
+import { courseRoutes } from './routes/courses.ts';
+import { submissionRoutes } from './routes/submissions.ts';
+import type { Storage } from './storage.ts';
+
+export type Deps = { config: Config; db: Pool; storage: Storage; jobs: Jobs; mailer: Mailer };
+
+/** Routes reachable without a session. */
+const PUBLIC = new Set(['/api/auth/request', '/api/auth/verify', '/api/health']);
+/** Mutations still allowed while a superuser is viewing as someone else. */
+const READ_ONLY_ALLOWED = new Set(['/api/auth/view-as', '/api/auth/logout']);
+
+export async function buildApp(deps: Deps, opts: { logger?: boolean } = {}): Promise<FastifyInstance> {
+  const app = Fastify({ logger: opts.logger ?? false, trustProxy: true, bodyLimit: 1024 * 1024 });
+  await app.register(cookie);
+
+  app.decorateRequest('auth', null);
+  app.decorateRequest('access', null);
+
+  app.addHook('onRequest', async (req) => {
+    const token = req.cookies[SESSION_COOKIE];
+    if (token) req.auth = await loadSession(deps.db, token);
+  });
+
+  app.addHook('preHandler', async (req) => {
+    const path = req.routeOptions.url ?? '';
+    if (!path.startsWith('/api/')) return;
+    const mutating = req.method !== 'GET' && req.method !== 'HEAD';
+    // Cookie auth + SameSite=Lax, plus an Origin check on every mutation (§3).
+    if (mutating) {
+      const origin = req.headers.origin;
+      if (!origin || new URL(origin).host !== req.headers.host) throw forbidden('Bad origin');
+    }
+    if (PUBLIC.has(path)) return;
+    if (!req.auth) throw unauthorized();
+    if (mutating && req.auth.readOnly && !READ_ONLY_ALLOWED.has(path)) {
+      throw forbidden('Read-only while viewing as someone else');
+    }
+    const ids = idParamsOf(req.params);
+    if (ids) {
+      req.access = await resolveAccess(deps.db, req.auth.person, ids);
+      if (!req.access) throw notFound();
+    }
+  });
+
+  app.setErrorHandler((err, req, reply) => {
+    if (err instanceof HttpError) return reply.status(err.status).send({ error: err.message });
+    const status = (err as { statusCode?: number }).statusCode;
+    if (status && status < 500) return reply.status(status).send({ error: (err as Error).message });
+    req.log.error(err);
+    if (!deps.config.production) console.error(err);
+    return reply.status(500).send({ error: 'Something went wrong' });
+  });
+
+  app.get('/api/health', async () => ({ ok: true }));
+  await app.register(authRoutes(deps));
+  await app.register(courseRoutes(deps));
+  await app.register(assignmentRoutes(deps));
+  await app.register(submissionRoutes(deps));
+
+  // Production: serve the built client, with the SPA's index for unknown paths.
+  const dist = deps.config.clientDist && resolve(deps.config.clientDist);
+  if (dist && existsSync(dist)) {
+    await app.register(fastifyStatic, { root: dist, wildcard: false });
+    app.setNotFoundHandler((req, reply) => {
+      if (req.url.startsWith('/api/') || req.method !== 'GET') return reply.status(404).send({ error: 'Not found' });
+      return reply.sendFile('index.html');
+    });
+  }
+  return app;
+}

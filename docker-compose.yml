@@ -1,0 +1,22 @@
+# Local development services. Production uses managed Postgres, S3 and SES.
+# RustFS stands in for S3; the server creates the dev bucket on start.
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: grade
+      POSTGRES_PASSWORD: grade
+      POSTGRES_DB: grade
+    ports: ["127.0.0.1:54329:5432"]
+    volumes: [db:/var/lib/postgresql/data]
+  s3:
+    image: rustfs/rustfs:latest
+    environment:
+      RUSTFS_ACCESS_KEY: grade
+      RUSTFS_SECRET_KEY: grade-dev-secret
+      RUSTFS_CONSOLE_ENABLE: "false"
+    ports: ["0.0.0.0:9000:9000"]
+    volumes: [s3:/data]
+volumes:
+  db:
+  s3:

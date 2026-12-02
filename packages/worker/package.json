@@ -1,0 +1,20 @@
+{
+  "name": "@grade/worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch src/main.ts",
+    "start": "node src/main.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@grade/server": "*",
+    "pdfjs-dist": "^6.5.438",
+    "pg-boss": "^12.40.1",
+    "@grade/shared": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}

@@ -3,34 +3,72 @@
 Formative grading platform for Ross courses. See [PLAN.md](PLAN.md) for the
 product and [ARCHITECTURE.md](ARCHITECTURE.md) for the design.
 
-## Status: build step 1, pen and PDF spike
+## Status
 
-`packages/client` is the pen spike (ARCHITECTURE.md §4.5): pdf.js pages on a
-desk, ink drawn from coalesced pointer events, strokes committed on pen-up to
-the Yjs `strokes` map defined in `packages/shared`. There's no server: the layer
-is kept in `localStorage` and mirrored between tabs over `BroadcastChannel`.
+| Build step | State |
+|---|---|
+| 1. Pen and PDF spike | Done; awaiting measurements on a real iPad (`/spike`) |
+| 2. Login, courses and roster, assignments, submit, download, bulk export | Done |
+| 3. Notes, realtime, reviewed marks, return, student view | Next |
+
+## Layout
+
+```
+packages/
+  shared/   Yjs feedback-layer schema and validator
+  server/   Fastify web process: API, auth, migrations (src/, migrations/, test/)
+  worker/   pg-boss job handlers (process-submission, send-email)
+  client/   React app; the pen spike lives at /spike
+```
+
+## Development
+
+Needs Node 24 and Docker.
 
 ```sh
 npm install
-npm run dev        # Vite on :5173, listening on the LAN
-npm test           # schema/validator tests in packages/shared
+npm run services     # Postgres on :54329, RustFS (S3) on :9000
+npm run seed         # sample course, staff and students (prints the emails)
+npm run dev          # web :3000, worker, client :5173 (proxies /api)
+```
+
+Open http://localhost:5173 and sign in with a seeded email. In development
+the login code is printed in the `web` output instead of being emailed.
+
+To make yourself a superuser on any database:
+
+```sh
+npm -w @grade/server run cli -- superuser you@example.org "Your Name"
+```
+
+```sh
+npm test             # shared + server (server tests need the Postgres service)
 npm run typecheck
 ```
 
+Server tests create and drop a throwaway database per run, and use in-memory
+storage, mail and jobs; they cover the authorization rules in ARCHITECTURE.md §3.
+
 ### Testing on an iPad
 
-1. Run `npm run dev` and open `http://<this machine's LAN IP>:5173/` in
-   Safari on the iPad (iPadOS 17.4+; pdf.js needs recent Safari).
-2. A generated three-page sample opens by default. Use **open PDF…** for a
-   real scan, or `?pdf=<url>`.
-3. Pencil draws, fingers scroll. The **latency** box reports, per stroke, the
-   sample rate and input→draw and input→next-frame times. Those numbers cover
-   our code only; glass-to-glass latency needs a slow-motion camera.
-4. Open a second tab on the same PDF to act as a second grader: strokes
-   arrive through the same observer path the WebSocket will use, and undo
-   stays scoped to each tab's own strokes.
+1. Copy `.env.example` to `.env` and set `S3_PUBLIC_ENDPOINT` to this
+   machine's LAN address (for example `http://192.168.1.20:9000`), so upload
+   and download URLs work from the iPad.
+2. `npm run dev`, then open `http://<LAN address>:5173/` in Safari
+   (iPadOS 17.4+).
+3. The pen spike is at `/spike`. Pencil draws, fingers scroll. The **latency**
+   box reports, per stroke, the sample rate and input→draw and
+   input→next-frame times. Those cover our code only; glass-to-glass latency
+   needs a slow-motion camera. A second tab on the same PDF acts as a second
+   grader.
 
 Things to judge on the device: Pencil latency and pressure feel; palm
 resting while writing; no scroll, selection or magnifier from the Pencil;
-finger scrolling stays smooth with many strokes; memory on long scans
-(only pages near the viewport hold canvases).
+finger scrolling stays smooth with many strokes; memory on long scans.
+
+## Production
+
+One host running `packages/server` (`npm -w @grade/server start`) and
+`packages/worker` beside managed Postgres, S3 and SES; set the variables in
+`.env.example` and `CLIENT_DIST=packages/client/dist` after `npm run build`.
+Hosting is still an open question (ARCHITECTURE.md §9).

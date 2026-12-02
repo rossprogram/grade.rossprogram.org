@@ -130,7 +130,7 @@ const PageView = memo(function PageView({ doc, index, size, scale, near, store }
 
   return (
     <div className="page-wrap">
-      <div className="page" data-page={index} data-scale={pageScale} style={{ width: w, height: h }}>
+      <div className="pdf-page" data-page={index} data-scale={pageScale} style={{ width: w, height: h }}>
         <canvas ref={pdfCanvas} className="pdf-canvas" />
         <canvas ref={inkCanvas} className="ink-canvas" />
       </div>

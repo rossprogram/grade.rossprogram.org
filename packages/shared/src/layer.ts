@@ -12,7 +12,7 @@ export type InkTool = (typeof INK_TOOLS)[number];
 
 /** Display values for each pen colour. Purple means "staff wrote here". */
 export const INK_RGB: Record<PenColor, string> = {
-  purple: '#6a2bd9',
+  purple: '#6d28d9',
   black: '#111111',
   orange: '#e8590c',
 };

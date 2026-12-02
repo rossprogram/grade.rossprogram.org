@@ -129,8 +129,12 @@ Earlier versions remain reachable with their own layers.
 ### Login
 
 1. `POST /auth/request {email}`. If the email is on any roster or belongs to a
-   superuser, generate a six-digit code, store its hash, and queue an SES
+   superuser, generate a six-digit code, store its hash, and send an SES
    email. The response is identical whether or not the email is rostered.
+   **(new)** The code email is sent inline by the web process rather than
+   queued, so the plaintext code never sits in the job table. Code hashes are
+   HMAC-SHA256 with a server secret, so a database leak alone doesn't expose
+   live codes.
 2. `POST /auth/verify {email, code}`. On success, mark the code consumed,
    create a session, and set the cookie.
 
@@ -287,13 +291,21 @@ independent of everything above:
 
 ### 5.1 Upload
 
-1. Client requests an upload slot; the server returns a presigned S3 POST with
-   a content-length cap and a key under
-   `courses/{course}/assignments/{a}/students/{s}/v{n}/`.
+1. Client requests an upload slot with the file's kind and size; the server
+   returns a presigned S3 PUT whose signature covers `Content-Type` and
+   `Content-Length`, under
+   `courses/{course}/assignments/{a}/students/{s}/{upload-id}/source.{pdf|tex}`.
+   **(new)** PUT rather than POST: the signed length is the size cap (a
+   different-sized body is refused by S3), and PUT works the same on AWS and
+   on the S3-compatible server used in development.
 2. Client uploads directly to S3, then calls `POST …/submissions` to confirm.
-3. The server checks the object exists, reads its first bytes to confirm PDF
-   magic for PDFs, inserts the `submission` row with
-   `processing_state = 'pending'`, and queues `process-submission`.
+3. The server checks the key is under the caller's own prefix, the object
+   exists and is under the cap, and its first bytes are PDF magic (or, for
+   TeX, contain no NUL bytes). It then inserts the `submission` row with
+   `processing_state = 'pending'` and queues `process-submission`. The version
+   number is assigned here, under a per-student advisory lock, so abandoned
+   uploads never leave gaps; confirming the same key twice returns the same
+   submission.
 
 The submission is accepted at step 3 regardless of what processing later
 finds. Due dates are compared only to compute a late badge.
@@ -509,7 +521,11 @@ the values open.
 - **Email.** SES from a `rossprogram.org` address. Two templates only: login
   code and feedback returned.
 - **Configuration** is environment variables: database URL, bucket, SES
-  identity, Lambda function name, Claude API key, model id.
+  identity, Lambda function name, Claude API key, model id. Every variable has
+  a development default (`packages/server/src/config.ts`, `.env.example`).
+- **Development** runs Postgres and RustFS (an S3-compatible server) from
+  `docker-compose.yml` **(new)**; MinIO's images are no longer published. The
+  web process creates the dev bucket on start. Mail is printed to the console.
 - **Backups.** Postgres holds all feedback (including ink, inside
   `ydoc_update`/`ydoc_snapshot`), so database backups plus S3 versioning
   cover everything.
