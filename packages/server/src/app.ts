@@ -113,7 +113,7 @@ export async function buildApp(deps: Deps, opts: { logger?: boolean } = {}): Pro
   if (dist && existsSync(dist)) {
     await app.register(fastifyStatic, { root: dist, wildcard: false });
     app.setNotFoundHandler((req, reply) => {
-      if (req.url.startsWith('/api/') || req.method !== 'GET') return reply.status(404).send({ error: 'Not found' });
+      if (req.url.startsWith('/api/') || (req.method !== 'GET' && req.method !== 'HEAD')) return reply.status(404).send({ error: 'Not found' });
       return reply.sendFile('index.html');
     });
   }

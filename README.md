@@ -10,7 +10,7 @@ product and [ARCHITECTURE.md](ARCHITECTURE.md) for the design.
 | 1. Pen and PDF spike | Done; awaiting measurements on a real iPad (`/spike`) |
 | 2. Login, courses and roster, assignments, submit, download, bulk export | Done |
 | 3. Notes, realtime, reviewed marks, return, student view | Done |
-| 4. TeX compilation on Lambda | Waiting on AWS decisions |
+| 4. TeX compilation on Lambda | Done, deployed |
 | 5. Problem splitting and the per-problem view | Done (model calls need credentials and a course's AI switch) |
 | 6. Progress grid and needs attention | Done |
 | 7. Comment bank, chat, external-editor endpoints | Done |
@@ -92,7 +92,7 @@ use the `ross-deploy` profile; the `default` profile is the root key.
 | Web host | EC2 t4g.small (Amazon Linux 2023), web + worker under systemd, Caddy for TLS; no SSH (Systems Manager only) |
 | Database | RDS Postgres 17, private, TLS required, 35-day backups, deletion protection |
 | Files | Private S3 bucket, versioned, CORS only for https://grade.rossprogram.org |
-| TeX | Lambda `grade-tex` from `packages/tex-lambda`, no network, invoked only by the host's role |
+| TeX | Lambda `grade-tex` from `packages/tex-lambda`: a role with no permissions; TeX can't reach the network or run commands; invoked only by the host's role |
 | Mail | SES in us-east-1 from ross@rossprogram.org |
 | Secrets | Secrets Manager: `grade/db`, `grade/app`, `grade/anthropic` |
 

@@ -54,6 +54,8 @@ export HOME=/root npm_config_cache=/var/cache/grade-npm
 /usr/local/bin/npm ci --omit=dev --no-audit --no-fund --loglevel=error
 chown -R grade:grade "$dir"
 ln -sfn "$dir" /opt/grade/current
+systemctl daemon-reload
+systemctl restart grade-env
 systemctl restart grade-web grade-worker
 for i in $(seq 1 30); do
   if curl -fsS http://127.0.0.1:3000/api/health >/dev/null; then echo "healthy: ${release}"; break; fi

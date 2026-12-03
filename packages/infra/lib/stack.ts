@@ -4,7 +4,6 @@ import * as cdk from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
-import * as logs from 'aws-cdk-lib/aws-logs';
 import * as rds from 'aws-cdk-lib/aws-rds';
 import * as route53 from 'aws-cdk-lib/aws-route53';
 import * as s3 from 'aws-cdk-lib/aws-s3';
@@ -70,8 +69,6 @@ export class GradeStack extends cdk.Stack {
     const dbSg = new ec2.SecurityGroup(this, 'DbSg', { vpc, description: 'grade database: only the web host', allowAllOutbound: false });
     dbSg.addIngressRule(webSg, ec2.Port.tcp(5432), 'Postgres from the web host');
 
-    // The TeX function gets no network at all: no egress rules (§5.3).
-    const texSg = new ec2.SecurityGroup(this, 'TexSg', { vpc, description: 'grade TeX compile: no network', allowAllOutbound: false });
 
     // ── Database ─────────────────────────────────────────────────────────
     const db = new rds.DatabaseInstance(this, 'Db', {
@@ -109,7 +106,17 @@ export class GradeStack extends cdk.Stack {
     });
 
     // ── TeX compile function ─────────────────────────────────────────────
-    const texLogs = new logs.LogGroup(this, 'TexLogs', { retention: logs.RetentionDays.ONE_MONTH, removalPolicy: cdk.RemovalPolicy.DESTROY });
+    // TeX can read any file its process can, including /proc/<runtime>/environ,
+    // where Lambda keeps the role's temporary credentials (tested on the
+    // deployed function). So the role has no permissions at all, not even logs:
+    // those credentials can do nothing. No VPC either, since a VPC function's
+    // role must be allowed to manage network interfaces. Without shell escape
+    // no engine can open a socket or run a command (LuaTeX: no socket library,
+    // "All command execution disabled"), so the function still has no way out.
+    const texRole = new iam.Role(this, 'TexRole', {
+      assumedBy: new iam.ServicePrincipal('lambda.amazonaws.com'),
+      description: 'grade-tex: deliberately no permissions',
+    });
     const tex = new lambda.DockerImageFunction(this, 'Tex', {
       functionName: 'grade-tex',
       description: 'Compiles one TeX source; no network, no shell escape',
@@ -119,12 +126,8 @@ export class GradeStack extends cdk.Stack {
       ephemeralStorageSize: cdk.Size.gibibytes(2),
       timeout: cdk.Duration.seconds(90),
       environment: { COMPILE_TIMEOUT_MS: '75000' },
-      vpc,
-      vpcSubnets: { subnetType: ec2.SubnetType.PUBLIC },
-      allowPublicSubnet: true, // Lambda ENIs never get public addresses, and the group allows no egress
-      securityGroups: [texSg],
+      role: texRole,
       reservedConcurrentExecutions: 10,
-      logGroup: texLogs,
     });
 
     // ── Web host ─────────────────────────────────────────────────────────

@@ -119,20 +119,33 @@ chown root:grade /etc/grade/env.new && chmod 640 /etc/grade/env.new && mv /etc/g
 EOF
 chmod 755 /usr/local/bin/grade-env
 
+# systemd reads EnvironmentFile before ExecStartPre, so the file is written by its own unit first.
+cat > /etc/systemd/system/grade-env.service <<'EOF'
+[Unit]
+Description=grade environment from Secrets Manager
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/grade-env
+EOF
+
 for svc in web worker; do
   if [ "$svc" = web ]; then entry=packages/server/src/main.ts; else entry=packages/worker/src/main.ts; fi
   cat > /etc/systemd/system/grade-${svc}.service <<EOF
 [Unit]
 Description=grade ${svc}
-After=network-online.target
+After=network-online.target grade-env.service
 Wants=network-online.target
+Requires=grade-env.service
 ConditionPathExists=/opt/grade/current/package.json
 
 [Service]
 User=grade
 Group=grade
 WorkingDirectory=/opt/grade/current
-ExecStartPre=+/usr/local/bin/grade-env
 EnvironmentFile=/etc/grade/env
 ExecStart=/usr/local/bin/node ${entry}
 Restart=always

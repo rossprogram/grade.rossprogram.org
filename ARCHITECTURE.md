@@ -376,10 +376,18 @@ Lambda implementation:
   paranoid, and a wall-clock limit below the function timeout.
 - Engine is pdfLaTeX unless the source has a `% !TEX program =` line or loads
   `fontspec`/`unicode-math`, in which case XeLaTeX or LuaLaTeX is used.
-- **Isolation.** The function runs in a VPC with no route to the internet and
-  has an execution role with no permissions. Source arrives in the invocation
-  payload and the PDF and log return in the response, so the function needs no
-  network path at all **(new)**.
+- **Isolation.** The execution role has no permissions at all, not even to
+  write logs. Source arrives in the invocation payload and the PDF and log
+  return in the response, so the function needs no network path. **(new)**
+  It is *not* in a VPC: on the deployed function, TeX could read Lambda's
+  runtime environment through `/proc`, which holds the role's temporary
+  credentials, and a VPC function's role must be allowed to manage network
+  interfaces. With no permissions, those credentials are worthless. Network
+  is closed inside TeX instead: without shell escape no engine can open a
+  socket or run a command (pdfTeX and XeTeX have no network primitives;
+  LuaTeX has no socket library and reports "All command execution
+  disabled"), all tested on the image. The host's role may invoke this one
+  function and nothing else about it.
 - The worker, not the Lambda, reads the source from S3 and writes the PDF and
   log back.
 - **(new) TeX can read any file its process can.** Tested in the image:
@@ -389,10 +397,9 @@ Lambda implementation:
   or runtime endpoints are in its environment (an image test checks this
   with a canary). What remains: Lambda's own runtime process holds the
   function role's temporary credentials in its environment, which a
-  determined author could read through `/proc` and see in their PDF. That
-  role can only manage the function's network interfaces and write its
-  logs, and expires within hours; the function itself has no network.
-  Accepted for now; to verify on the deployed function.
+  determined author could read through `/proc` and see in their PDF.
+  Verified on the deployed function, and closed by giving the role no
+  permissions (see Isolation above).
 - Image tests (`packages/tex-lambda/image.test.mjs`, run against the image
   under Docker) cover compiling, XeLaTeX, the failure log, refused shell
   escape, the time limit, and the clean environment.
