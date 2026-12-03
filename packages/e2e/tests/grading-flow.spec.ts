@@ -44,8 +44,23 @@ test('submit, grade, return, read, live edit', async ({ browser }) => {
   await draw(grader, [0.7, 0.2], [0.85, 0.12]);
   await expect.poll(() => inkPixels(grader)).toBeGreaterThan(50);
 
+  // Moving between problems: ] and [ , or the buttons.
+  const current = () => grader.locator('.problem-rail [aria-current="true"]').textContent();
+  expect(await current()).toBe('1');
+  await expect(grader.getByRole('button', { name: '← Previous problem' })).toBeDisabled();
+  await grader.keyboard.press(']');
+  await expect.poll(current).toBe('2');
+  await grader.getByRole('button', { name: 'Next problem →' }).click();
+  await expect.poll(current).toBe('3');
+  await expect(grader.getByRole('button', { name: 'Next problem →' })).toBeDisabled();
+  await grader.keyboard.press('[');
+  await grader.getByRole('button', { name: '← Previous problem' }).click();
+  await expect.poll(current).toBe('1');
+
   await grader.getByRole('button', { name: '+ Note on problem 1' }).click();
-  await grader.locator('.cm-content').first().pressSequentially('Your base case is $n = 1$; the claim starts at $n = 0$.');
+  // Typing [ or ] in a note is text, not navigation.
+  await grader.locator('.cm-content').first().pressSequentially('Your base case is $n = 1$; the claim starts at $n = 0$. See [3].');
+  expect(await current()).toBe('1');
   await expect(grader.locator('.note-card .rendered .katex').first()).toBeVisible();
   // Mark where problem 1 starts: a tab in the margin and a bar along its extent.
   const inkBefore = await inkPixels(grader);

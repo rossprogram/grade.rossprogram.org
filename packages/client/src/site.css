@@ -1096,3 +1096,23 @@ code {
   align-self: flex-start;
   font-size: 20px;
 }
+
+.problem-step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: -12px;
+}
+.problem-step .hint {
+  margin-left: auto;
+}
+kbd {
+  display: inline-block;
+  min-width: 18px;
+  padding: 0 4px;
+  border: 1px solid var(--rule);
+  font: 12px/18px ui-monospace, SFMono-Regular, Menlo, monospace;
+  text-align: center;
+  color: var(--muted-strong);
+}

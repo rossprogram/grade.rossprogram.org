@@ -124,6 +124,22 @@ export function Grading() {
   const scale = zoom === 'fit' ? fitScale : zoom;
   usePenShortcuts(store, setSettings, true);
 
+  // [ and ] move to the previous and next problem (ignored while typing).
+  const stepProblem = useRef<(delta: number) => void>(() => {});
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === '[') stepProblem.current(-1);
+      else if (e.key === ']') stepProblem.current(1);
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   // Notes and review marks, live from the document.
   useYChange(conn ? notesOf(conn.doc) : null);
   useYChange(conn ? reviewsOf(conn.doc) : null);
@@ -203,6 +219,13 @@ export function Grading() {
 
   // Moving on marks the problem just left as reviewed: to the next problem
   // by student, to the next student by problem.
+  const prevProblem = problemIndex > 0 ? info.problems[problemIndex - 1] : undefined;
+  const nextProblem = problemIndex >= 0 ? info.problems[problemIndex + 1] : undefined;
+  stepProblem.current = (delta) => {
+    const to = delta < 0 ? prevProblem : nextProblem;
+    if (to) setProblemId(to.id);
+  };
+
   const markReviewedAndAdvance = () => {
     if (!problem || !reviews) return;
     reviews.set(problem.id, { by: info.me.id, at: Date.now() });
@@ -394,11 +417,6 @@ export function Grading() {
                 (reviews?.has(problem.id) ? (
                   <div className="stack tight right">
                     <span className="small muted">Reviewed{namesOf(reviews.get(problem.id) as { by: string }, names, info.me)}</span>
-                    {problemIndex < info.problems.length - 1 && (
-                      <button className="button secondary" onClick={() => setProblemId(info.problems[problemIndex + 1]!.id)}>
-                        Next problem →
-                      </button>
-                    )}
                     <button className="link small" onClick={() => reviews.delete(problem.id)}>
                       Unmark
                     </button>
@@ -412,6 +430,31 @@ export function Grading() {
           ) : (
             <div className="panel-head">
               <div className="numeral small-numeral">Notes</div>
+            </div>
+          )}
+          {problem && info.problems.length > 1 && (
+            <div className="problem-step" role="group" aria-label="Move between problems">
+              <button
+                className="button secondary small-button"
+                disabled={!prevProblem}
+                onClick={() => stepProblem.current(-1)}
+                aria-keyshortcuts="["
+                title="Previous problem ( [ )"
+              >
+                ← Previous problem
+              </button>
+              <button
+                className="button secondary small-button"
+                disabled={!nextProblem}
+                onClick={() => stepProblem.current(1)}
+                aria-keyshortcuts="]"
+                title="Next problem ( ] )"
+              >
+                Next problem →
+              </button>
+              <span className="hint">
+                <kbd>[</kbd> <kbd>]</kbd>
+              </span>
             </div>
           )}
 
