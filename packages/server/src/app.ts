@@ -33,7 +33,9 @@ const READ_ONLY_ALLOWED = new Set(['/api/auth/view-as', '/api/auth/logout']);
 /** The only routes a personal API token can reach (§3). */
 export const TOKEN_ROUTES = new Set(['/api/submissions/:submissionId/feedback.tex', '/api/assignments/:assignmentId/export.zip']);
 
-export async function buildApp(deps: Deps, opts: { logger?: boolean } = {}): Promise<FastifyInstance> {
+export type RouteInfo = { method: string; url: string; websocket: boolean };
+
+export async function buildApp(deps: Deps, opts: { logger?: boolean; onRoute?: (r: RouteInfo) => void } = {}): Promise<FastifyInstance> {
   const app = Fastify({
     // The privacy policy says IP addresses are not stored: log requests without them.
     logger: opts.logger
@@ -47,6 +49,13 @@ export async function buildApp(deps: Deps, opts: { logger?: boolean } = {}): Pro
     trustProxy: true,
     bodyLimit: 1024 * 1024,
   });
+  // Tests list every route to check each one's access rules.
+  if (opts.onRoute) {
+    const report = opts.onRoute;
+    app.addHook('onRoute', (r) => {
+      for (const method of [r.method].flat()) report({ method, url: r.url, websocket: Boolean((r as { websocket?: boolean }).websocket) });
+    });
+  }
   await app.register(cookie);
   await app.register(websocket, { options: { maxPayload: 4 * 1024 * 1024 } });
 
