@@ -1116,3 +1116,51 @@ kbd {
   text-align: center;
   color: var(--muted-strong);
 }
+
+/* The notes panel can be hidden; a slim tab brings it back. */
+.note-panel[hidden] {
+  display: none;
+}
+.panel-hide {
+  align-self: flex-end;
+  margin-bottom: -16px;
+}
+.panel-tab {
+  flex: none;
+  width: 44px;
+  border: none;
+  border-left: 1px solid var(--ink);
+  background: var(--paper);
+  color: var(--ink);
+  font: 600 14px var(--font);
+  cursor: pointer;
+  padding: 16px 0;
+}
+.panel-tab span {
+  writing-mode: vertical-rl;
+  white-space: nowrap;
+}
+/* Wide screens: the open panel replaces the tab. */
+.grading-body.panel-open .panel-tab {
+  display: none;
+}
+/* Narrow screens (iPad portrait): the open panel lies over the page (and the tab) instead of narrowing it. */
+@media (max-width: 1000px) {
+  .grading-body.panel-open .panel-tab {
+    display: block;
+  }
+  .grading-body {
+    position: relative;
+  }
+  .note-panel {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(380px, 88vw);
+    max-width: none;
+    background: var(--paper);
+    box-shadow: -8px 0 24px rgb(0 0 0 / 0.18);
+    z-index: 10;
+  }
+}

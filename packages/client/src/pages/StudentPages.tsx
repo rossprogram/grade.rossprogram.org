@@ -9,7 +9,7 @@ import { macrosFromPreamble } from '../tex.ts';
 import { ErrorText, Header } from '../ui/Layout.tsx';
 import { useSession } from '../ui/session.tsx';
 import { TeX } from '../ui/TeX.tsx';
-import { Viewer, type PinView, type ViewerControl } from '../Viewer.tsx';
+import { Viewer, type PinView, type ViewerControl, MAX_SCALE, MIN_SCALE } from '../Viewer.tsx';
 
 const NO_INK = { tool: 'pen', color: 'purple', size: 1, mouseDraws: false } as const;
 
@@ -59,6 +59,13 @@ export function StudentPages() {
     return { id: n.id, label: pinLetter.get(n.id)!, page: p.page, x: p.x, y: p.y, selected: n.id === selected };
   });
 
+  // Arriving from "marked on page k": scroll to that page once pages exist.
+  useEffect(() => {
+    const m = /^#page-(\d+)$/.exec(hash);
+    if (!pdf || !m) return;
+    setTimeout(() => viewer.current?.scrollToPage(Number(m[1]) - 1), 100);
+  }, [pdf, hash]);
+
   // Arriving from "pinned on page k": scroll to that pin once pages exist.
   useEffect(() => {
     if (!pdf || !selected) return;
@@ -106,6 +113,7 @@ export function StudentPages() {
               scale={zoom === 'fit' ? fitScale : zoom}
               settings={NO_INK}
               onFitScale={setFitScale}
+              onZoom={(s) => setZoom(Math.min(MAX_SCALE, Math.max(MIN_SCALE, s)))}
               readOnly
               pins={pins}
               onPinClick={setSelected}

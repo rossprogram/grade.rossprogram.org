@@ -165,3 +165,43 @@ export function noteProblem(a: Anchor): string | null {
   if (a.kind === 'point') return a.problemId ?? null;
   return null;
 }
+
+// ── Ink and problems ───────────────────────────────────────────────────
+// A problem's region starts at its marked point and runs to the next
+// problem's start (ARCHITECTURE.md §5.4). A stroke belongs to the problem
+// whose region holds its vertical middle; ink above every start belongs to none.
+
+export type RegionStart = { problemId: string; page: number; y: number };
+
+/** Where a stroke sits, for matching to a region: its page and the middle of its height. */
+export function strokeAnchor(s: Pick<Stroke, 'page' | 'points'>): { page: number; y: number } {
+  let y0 = Infinity;
+  let y1 = -Infinity;
+  for (let i = 1; i < s.points.length; i += 3) {
+    const y = s.points[i]!;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+  }
+  return { page: s.page, y: (y0 + y1) / 2 };
+}
+
+export function problemAt(regions: readonly RegionStart[], page: number, y: number): string | null {
+  let best: RegionStart | null = null;
+  for (const r of regions) {
+    const starts = r.page < page || (r.page === page && r.y <= y);
+    if (starts && (!best || r.page > best.page || (r.page === best.page && r.y > best.y))) best = r;
+  }
+  return best?.problemId ?? null;
+}
+
+/** The problems that have ink in their regions. */
+export function problemsWithInk(strokes: Iterable<Pick<Stroke, 'page' | 'points'>>, regions: readonly RegionStart[]): Set<string> {
+  const out = new Set<string>();
+  if (regions.length === 0) return out;
+  for (const s of strokes) {
+    const a = strokeAnchor(s);
+    const p = problemAt(regions, a.page, a.y);
+    if (p) out.add(p);
+  }
+  return out;
+}

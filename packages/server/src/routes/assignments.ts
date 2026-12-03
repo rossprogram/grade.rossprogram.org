@@ -31,13 +31,15 @@ export const SUBMISSION_COLUMNS = `s.id, s.version, s.source_kind as "sourceKind
 
 /**
  * A student's own version, with its feedback state once returned: one square
- * per problem, 'feedback' (a note on it), 'reviewed' (read, no comments) or 'none'.
+ * per problem, 'feedback' (a note on it, or ink in its region), 'reviewed'
+ * (read, no comments) or 'none'. Which problem ink belongs to: the ink_problem view.
  */
 const STUDENT_VERSION_COLUMNS = `${SUBMISSION_COLUMNS},
   l.returned_at as "returnedAt",
   case when l.returned_at is null then null else (
     select json_object_agg(p.id,
       case when exists (select 1 from note n where n.layer_id = l.id and n.problem_id = p.id and btrim(n.body) <> '') then 'feedback'
+           when exists (select 1 from ink_problem k where k.layer_id = l.id and k.problem_id = p.id) then 'feedback'
            when exists (select 1 from problem_review r where r.layer_id = l.id and r.problem_id = p.id) then 'reviewed'
            else 'none' end)
       from problem p where p.assignment_id = s.assignment_id) end as squares`;

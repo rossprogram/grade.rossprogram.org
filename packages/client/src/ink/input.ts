@@ -46,7 +46,16 @@ type Active = {
  * scratch canvas. Nothing touches React or Yjs until pen-up.
  */
 export class InkInput {
-  settings: InkSettings = { tool: 'pen', color: 'purple', size: 1, mouseDraws: true };
+  private _settings: InkSettings = { tool: 'pen', color: 'purple', size: 1, mouseDraws: true };
+  get settings(): InkSettings {
+    return this._settings;
+  }
+  set settings(s: InkSettings) {
+    this._settings = s;
+    if (s.tool !== 'eraser' && !this.active?.eraser) this.hideRing();
+  }
+  /** Shows the eraser's reach: under a hovering pen or mouse, and while erasing. */
+  private ring = eraserRing();
 
   private live = overlayCanvas();
   private predict = overlayCanvas();
@@ -67,6 +76,7 @@ export class InkInput {
     root.addEventListener('touchstart', this.onTouch, { passive: false });
     root.addEventListener('touchmove', this.onTouch, { passive: false });
     root.addEventListener('contextmenu', this.onContextMenu);
+    root.addEventListener('pointerleave', this.onLeave);
   }
 
   destroy() {
@@ -77,6 +87,8 @@ export class InkInput {
     this.root.removeEventListener('touchstart', this.onTouch);
     this.root.removeEventListener('touchmove', this.onTouch);
     this.root.removeEventListener('contextmenu', this.onContextMenu);
+    this.root.removeEventListener('pointerleave', this.onLeave);
+    this.ring.remove();
     this.live.remove();
     this.predict.remove();
   }
@@ -130,6 +142,8 @@ export class InkInput {
     };
     this.store.undo.stopCapturing();
     this.stats.begin(e.timeStamp);
+    if (eraser) this.placeRing(e, true);
+    else this.hideRing();
 
     if (!eraser) {
       for (const [c, ctx] of [[this.live, this.liveCtx], [this.predict, this.predictCtx]] as const) {
@@ -148,9 +162,32 @@ export class InkInput {
     this.stats.record(e, 1, e.timeStamp);
   };
 
+  private onLeave = () => this.hideRing();
+
+  /** Place the eraser ring at a pointer over a page, or hide it. */
+  private placeRing(e: PointerEvent, show: boolean) {
+    const el = show ? (e.target as Element).closest<HTMLElement>('[data-page]') : null;
+    if (!el) return this.hideRing();
+    if (this.ring.parentElement !== el) el.appendChild(this.ring);
+    const r = el.getBoundingClientRect();
+    this.ring.style.transform = `translate(${e.clientX - r.left - ERASER_RADIUS_PX}px, ${e.clientY - r.top - ERASER_RADIUS_PX}px)`;
+    this.ring.hidden = false;
+  }
+
+  private hideRing() {
+    this.ring.hidden = true;
+  }
+
   private onMove = (e: PointerEvent) => {
     const a = this.active;
-    if (!a || e.pointerId !== a.pointerId) return;
+    if (!a) {
+      // Hovering (an Apple Pencil over newer iPads, or a mouse).
+      const pointer = e.pointerType === 'pen' || (e.pointerType === 'mouse' && this.settings.mouseDraws);
+      this.placeRing(e, pointer && this.settings.tool === 'eraser');
+      return;
+    }
+    if (e.pointerId !== a.pointerId) return;
+    if (a.eraser) this.placeRing(e, true);
     let evs = e.getCoalescedEvents?.() ?? [];
     if (evs.length === 0) evs = [e];
     this.samples(evs);
@@ -162,6 +199,8 @@ export class InkInput {
     const a = this.active;
     if (!a || e.pointerId !== a.pointerId) return;
     if (!a.eraser) this.commit();
+    // A pen that can't hover gives no more positions after lifting, so its ring goes.
+    if (e.pointerType !== 'mouse') this.hideRing();
     this.clearOverlays();
     this.stats.end();
     this.active = null;
@@ -256,6 +295,15 @@ export class InkInput {
       ctx.restore();
     }
   }
+}
+
+function eraserRing(): HTMLDivElement {
+  const d = document.createElement('div');
+  d.className = 'eraser-ring';
+  d.hidden = true;
+  d.style.width = d.style.height = `${2 * ERASER_RADIUS_PX}px`;
+  d.setAttribute('aria-hidden', 'true');
+  return d;
 }
 
 function overlayCanvas(): HTMLCanvasElement {

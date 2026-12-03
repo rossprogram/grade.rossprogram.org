@@ -1,5 +1,5 @@
 import * as Y from 'yjs';
-import { noteProblem, readNotes, reviewsOf } from '@grade/shared';
+import { noteProblem, readNotes, reviewsOf, strokeAnchor, strokesOf } from '@grade/shared';
 import { many, one, tx, type Pool, type Queryable } from '../db.ts';
 
 /** Load a layer's document: the latest snapshot plus later updates (§4.2). */
@@ -67,6 +67,16 @@ export async function projectLayer(db: Pool, layerId: string, doc: Y.Doc): Promi
     ])).map((r) => r.id));
     await c.query('delete from note where layer_id = $1', [layerId]);
     await c.query('delete from problem_review where layer_id = $1', [layerId]);
+    await c.query('delete from ink_mark where layer_id = $1', [layerId]);
+    const marks: { id: string; page: number; y: number }[] = [];
+    strokesOf(doc).forEach((s, id) => marks.push({ id, ...strokeAnchor(s) }));
+    if (marks.length) {
+      await c.query(
+        `insert into ink_mark (layer_id, stroke_id, page, y)
+         select $1, * from unnest($2::text[], $3::int[], $4::real[])`,
+        [layerId, marks.map((m) => m.id), marks.map((m) => m.page), marks.map((m) => m.y)],
+      );
+    }
     for (const n of notes) {
       const problem = noteProblem(n.anchor);
       const pt = n.anchor.kind === 'point' ? n.anchor : null;

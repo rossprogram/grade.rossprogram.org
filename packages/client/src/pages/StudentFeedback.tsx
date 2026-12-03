@@ -61,11 +61,12 @@ export function FeedbackList(props: {
 }) {
   const { feedback, problems, macros } = props;
   const general = feedback.notes.filter((n) => !n.problemId);
+  const inkPage = new Map((feedback.inked ?? []).map((k) => [k.problemId, k.page]));
   const byProblem = problems
-    .map((p) => ({ p, notes: feedback.notes.filter((n) => n.problemId === p.id) }))
-    .filter((x) => x.notes.length > 0);
+    .map((p) => ({ p, notes: feedback.notes.filter((n) => n.problemId === p.id), inkPage: inkPage.get(p.id) }))
+    .filter((x) => x.notes.length > 0 || x.inkPage !== undefined);
   const reviewed = new Set(feedback.reviewed);
-  const quiet = problems.filter((p) => reviewed.has(p.id) && !feedback.notes.some((n) => n.problemId === p.id));
+  const quiet = problems.filter((p) => reviewed.has(p.id) && !byProblem.some((x) => x.p.id === p.id));
 
   return (
     <section className="feedback-list">
@@ -80,17 +81,22 @@ export function FeedbackList(props: {
           </div>
         </article>
       )}
-      {byProblem.map(({ p, notes }) => (
+      {byProblem.map(({ p, notes, inkPage }) => (
         <article key={p.id} id={`problem-${p.label}`} className="feedback-item">
           <div className="feedback-key numeral-sm">{p.label}</div>
           <div className="stack tight">
             {notes.map((n) => (
               <FeedbackNoteView key={n.id} note={n} macros={macros} pagesHref={props.pagesHref} />
             ))}
+            {inkPage !== undefined && (
+              <p className="small">
+                <Link to={`${props.pagesHref}#page-${inkPage + 1}`}>Marked in ink, from page {inkPage + 1} →</Link>
+              </p>
+            )}
           </div>
         </article>
       ))}
-      {general.length === 0 && byProblem.length === 0 && <p className="muted pad">No written comments.</p>}
+      {general.length === 0 && byProblem.every((x) => x.notes.length === 0) && <p className="muted pad">No written comments.</p>}
       <div className="feedback-foot">
         <span className="muted small">{quietLine(quiet)}</span>
         <Link to={props.pagesHref} className="strong">

@@ -209,7 +209,7 @@ export function feedbackRoutes(deps: Deps) {
       const s = await submissionWithLayer(db, submissionId);
       const staff = isStaff(access);
       if (!staff && (s!.student_id !== authOf(req).person.id || !s!.returned_at)) throw notFound();
-      if (!s!.layer_id) return { returnedAt: null, notes: [], reviewed: [] };
+      if (!s!.layer_id) return { returnedAt: null, notes: [], reviewed: [], inked: [] };
       const notes = await many(
         db,
         `select n.note_id as id, n.anchor_kind as "anchorKind", n.problem_id as "problemId", n.page, n.x, n.y, n.body,
@@ -221,7 +221,14 @@ export function feedbackRoutes(deps: Deps) {
       const reviewed = (await many<{ problem_id: string }>(db, 'select problem_id from problem_review where layer_id = $1', [s!.layer_id])).map(
         (r) => r.problem_id,
       );
-      return { returnedAt: s!.returned_at, notes, reviewed };
+      // Problems with ink in their regions, and the first page it's on.
+      const inked = await many<{ problemId: string; page: number }>(
+        db,
+        `select problem_id as "problemId", min(page)::int as page from ink_problem
+          where layer_id = $1 and problem_id is not null group by problem_id`,
+        [s!.layer_id],
+      );
+      return { returnedAt: s!.returned_at, notes, reviewed, inked };
     });
   };
 }

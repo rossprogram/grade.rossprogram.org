@@ -1,5 +1,6 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { RenderTask } from 'pdfjs-dist';
+import { DeskGestures, type ZoomAnchor } from './ink/gestures.ts';
 import { InkInput, type InkSettings } from './ink/input.ts';
 import { sizeCanvas } from './ink/render.ts';
 import { LatencyStats } from './ink/stats.ts';
@@ -38,12 +39,68 @@ type Props = {
   onMarkMove?: (problemId: string, page: number, y: number) => void;
   /** While set, the next tap on a page reports where (placing a problem's start). */
   onPlaceAt?: ((page: number, y: number) => void) | null;
+  /** Pinch or trackpad zoom chose a new scale (clamped by the caller to the same range). */
+  onZoom?: (scale: number) => void;
 };
+
+export const MIN_SCALE = 0.25;
+export const MAX_SCALE = 6;
 
 export function Viewer(props: Props) {
   const { pdf, store, scale, settings, onFitScale, statsRef, readOnly, pins, onPinAt, onPinClick, controlRef } = props;
-  const { regionMarks, band, onMarkMove, onPlaceAt } = props;
+  const { regionMarks, band, onMarkMove, onPlaceAt, onZoom } = props;
   const deskRef = useRef<HTMLDivElement>(null);
+  const pagesRef = useRef<HTMLDivElement>(null);
+  const gesturesRef = useRef<DeskGestures | null>(null);
+  const zoomAnchor = useRef<ZoomAnchor | null>(null);
+  const scaleRef = useRef(scale);
+  scaleRef.current = scale;
+  const onZoomRef = useRef(onZoom);
+  onZoomRef.current = onZoom;
+  const [toast, setToast] = useState<{ text: string; n: number } | null>(null);
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 1200);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  // Pinch and trackpad zoom; two- and three-finger taps undo and redo (writers only).
+  useEffect(() => {
+    if (!onZoomRef.current) return;
+    const g = new DeskGestures(deskRef.current!, pagesRef.current!, {
+      scale: () => scaleRef.current,
+      minScale: MIN_SCALE,
+      maxScale: MAX_SCALE,
+      onZoom: (next, anchor) => {
+        zoomAnchor.current = anchor;
+        onZoomRef.current?.(next);
+        // If the scale didn't change (already at a limit), nothing re-renders: drop the preview now.
+        if (Math.abs(next - scaleRef.current) < 1e-6) {
+          zoomAnchor.current = null;
+          g.clearPreview();
+        }
+      },
+      ...(readOnly
+        ? {}
+        : {
+            onUndo: () => {
+              const can = store.undo.canUndo();
+              store.undo.undo();
+              setToast((t) => ({ text: can ? 'Undone' : 'Nothing to undo', n: (t?.n ?? 0) + 1 }));
+            },
+            onRedo: () => {
+              const can = store.undo.canRedo();
+              store.undo.redo();
+              setToast((t) => ({ text: can ? 'Redone' : 'Nothing to redo', n: (t?.n ?? 0) + 1 }));
+            },
+          }),
+    });
+    gesturesRef.current = g;
+    return () => {
+      g.destroy();
+      gesturesRef.current = null;
+    };
+  }, [store, readOnly]);
   const inputRef = useRef<InkInput | null>(null);
   const [near, setNear] = useState<ReadonlySet<number>>(() => new Set());
 
@@ -96,13 +153,23 @@ export function Viewer(props: Props) {
     return () => ro.disconnect();
   }, [pdf, onFitScale]);
 
-  // Keep the point at the middle of the screen fixed when zooming.
+  // Keep a point fixed when zooming: under the fingers or pointer for a pinch, else the middle of the screen.
   const prevScale = useRef(scale);
   useLayoutEffect(() => {
     const desk = deskRef.current!;
     const k = scale / prevScale.current;
-    // Skip at the very top so the first fit-width measurement doesn't scroll the document.
-    if (k !== 1 && (desk.scrollTop > 0 || desk.scrollLeft > 0)) {
+    const anchor = zoomAnchor.current;
+    zoomAnchor.current = null;
+    gesturesRef.current?.clearPreview();
+    const el = anchor && desk.querySelector<HTMLElement>(`[data-page="${anchor.page}"]`);
+    if (anchor && el) {
+      const d = desk.getBoundingClientRect();
+      const r = el.getBoundingClientRect();
+      const ks = Number(el.dataset.scale);
+      desk.scrollLeft += r.left - d.left + anchor.x * ks - anchor.deskX;
+      desk.scrollTop += r.top - d.top + anchor.y * ks - anchor.deskY;
+    } else if (k !== 1 && (desk.scrollTop > 0 || desk.scrollLeft > 0)) {
+      // Skip at the very top so the first fit-width measurement doesn't scroll the document.
       const mid = desk.scrollTop + desk.clientHeight / 2;
       desk.scrollTop = mid * k - desk.clientHeight / 2;
       desk.scrollLeft = (desk.scrollLeft + desk.clientWidth / 2) * k - desk.clientWidth / 2;
@@ -140,6 +207,7 @@ export function Viewer(props: Props) {
       role="region"
       aria-label={`Submitted work, ${pdf.sizes.length} page${pdf.sizes.length === 1 ? '' : 's'}`}
     >
+      <div className="desk-pages" ref={pagesRef}>
       {pdf.sizes.map((size, i) => (
         <PageView
           key={i}
@@ -157,6 +225,12 @@ export function Viewer(props: Props) {
           onMarkMove={readOnly ? undefined : onMarkMove}
         />
       ))}
+      </div>
+      {toast && (
+        <div key={toast.n} className="desk-toast" role="status">
+          {toast.text}
+        </div>
+      )}
     </div>
   );
 }
@@ -184,30 +258,46 @@ const PageView = memo(function PageView(props: PageProps) {
   const h = Math.round(size.height * scale);
   const pageScale = w / size.width;
 
+  // Pages far from view give their canvases back (iPad canvas memory is limited).
+  useEffect(() => {
+    if (near) return;
+    for (const c of [pdfCanvas.current!, inkCanvas.current!]) c.width = c.height = 0;
+  }, [near]);
+
   useEffect(() => {
     if (!near) return;
     const canvas = pdfCanvas.current!;
     const ink = inkCanvas.current!;
-    const ratio = sizeCanvas(canvas, w, h);
-    sizeCanvas(ink, w, h);
+    // Ink re-renders at once; the page keeps its current image, stretched to the new size,
+    // until the new one is ready, so zooming never flashes blank.
+    const ratio = sizeCanvas(ink, w, h);
     store.attach(index, ink, pageScale, ratio);
+    canvas.style.width = `${w}px`;
+    canvas.style.height = `${h}px`;
+    const next = document.createElement('canvas');
+    next.width = Math.round(w * ratio);
+    next.height = Math.round(h * ratio);
     let task: RenderTask | null = null;
     let cancelled = false;
     void (async () => {
       const page = await doc.getPage(index + 1);
       if (cancelled) return;
-      task = page.render({ canvas, viewport: page.getViewport({ scale: pageScale * ratio }) });
+      task = page.render({ canvas: next, viewport: page.getViewport({ scale: pageScale * ratio }) });
       try {
         await task.promise;
       } catch {
-        /* cancelled by a newer render */
+        return; // cancelled by a newer render
       }
+      if (cancelled) return;
+      sizeCanvas(canvas, w, h);
+      canvas.getContext('2d')!.drawImage(next, 0, 0);
+      next.width = next.height = 0;
     })();
     return () => {
       cancelled = true;
       task?.cancel();
       store.detach(index, ink);
-      for (const c of [canvas, ink]) c.width = c.height = 0;
+      next.width = next.height = 0;
     };
   }, [doc, index, pageScale, w, h, near, store]);
 

@@ -301,3 +301,36 @@ button.link {
 .desk:focus-visible {
   outline-offset: -3px;
 }
+
+/* Pages scale together while pinching (gestures.ts). */
+.desk-pages {
+  width: max-content;
+  min-width: 100%;
+}
+.desk-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 32px;
+  transform: translateX(-50%);
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--paper);
+  font: 600 14px var(--font);
+  pointer-events: none;
+  z-index: 20;
+}
+.eraser-ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 3;
+  border-radius: 50%;
+  border: 1.5px solid var(--ink);
+  background: color-mix(in srgb, var(--paper) 50%, transparent);
+  box-shadow: 0 0 0 1px var(--paper);
+  pointer-events: none;
+}
+.eraser-ring[hidden] {
+  display: none;
+}

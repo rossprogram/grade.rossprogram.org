@@ -136,4 +136,5 @@ export type FeedbackNote = {
   authorName: string | null;
 };
 
-export type Feedback = { returnedAt: string | null; notes: FeedbackNote[]; reviewed: string[] };
+/** `inked`: problems with ink in their regions, and the first page it's on. */
+export type Feedback = { returnedAt: string | null; notes: FeedbackNote[]; reviewed: string[]; inked?: { problemId: string; page: number }[] };

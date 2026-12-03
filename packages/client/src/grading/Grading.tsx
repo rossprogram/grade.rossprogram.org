@@ -2,7 +2,7 @@ import { useTitle } from '../ui/title.ts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import * as Y from 'yjs';
-import { addNote, notesOf, readNote, reviewsOf, type Anchor, type NoteView } from '@grade/shared';
+import { addNote, notesOf, problemsWithInk, readNote, reviewsOf, type Anchor, type NoteView } from '@grade/shared';
 import { del, post, put, useApi, type Problem, type RosterEntry } from '../api.ts';
 import { day, dayTime } from '../format.ts';
 import type { InkSettings } from '../ink/input.ts';
@@ -12,7 +12,7 @@ import { loadPdf, type LoadedPdf } from '../pdf.ts';
 import { macrosFromPreamble, type Macros } from '../tex.ts';
 import { ErrorText } from '../ui/Layout.tsx';
 import { useReadOnly } from '../ui/session.tsx';
-import { Viewer, type BandSegment, type PinView, type RegionMark, type ViewerControl } from '../Viewer.tsx';
+import { MAX_SCALE, MIN_SCALE, Viewer, type BandSegment, type PinView, type RegionMark, type ViewerControl } from '../Viewer.tsx';
 import { NoteEditor } from './NoteEditor.tsx';
 import { ReuseList } from './ReuseList.tsx';
 import { Thread } from '../ui/Thread.tsx';
@@ -121,6 +121,18 @@ export function Grading() {
   // Pen settings, toolbar side and zoom, as in the spike.
   const [settings, setSettings] = useState<InkSettings>({ tool: 'pen', color: 'purple', size: 1, mouseDraws: true });
   const [side, setSide] = useState<'left' | 'right'>('left');
+  // The notes panel: hideable, so the page can have the width (iPad portrait). Remembered per device.
+  const [panelOpen, setPanelOpenState] = useState(() => {
+    const saved = localStorage.getItem('grade:notes-panel');
+    return saved ? saved === 'open' : window.innerWidth >= 1000;
+  });
+  const setPanelOpen = useCallback((open: boolean | ((o: boolean) => boolean)) => {
+    setPanelOpenState((was) => {
+      const next = typeof open === 'function' ? open(was) : open;
+      localStorage.setItem('grade:notes-panel', next ? 'open' : 'closed');
+      return next;
+    });
+  }, []);
   const [zoom, setZoom] = useState<number | 'fit'>('fit');
   const [fitScale, setFitScale] = useState(1);
   const scale = zoom === 'fit' ? fitScale : zoom;
@@ -135,6 +147,7 @@ export function Grading() {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === '[') stepProblem.current(-1);
       else if (e.key === ']') stepProblem.current(1);
+      else if (e.key === '\\') setPanelOpen((o) => !o);
       else return;
       e.preventDefault();
     };
@@ -145,6 +158,12 @@ export function Grading() {
   // Notes and review marks, live from the document.
   useYChange(conn ? notesOf(conn.doc) : null);
   useYChange(conn ? reviewsOf(conn.doc) : null);
+  // Ink in a problem's region counts as feedback on it, as students see it (pen-up only, so cheap).
+  const inkTick = useYChange(store?.strokes ?? null);
+  const inked = useMemo(
+    () => (store ? problemsWithInk(store.strokes.values(), regions.data ?? []) : new Set<string>()),
+    [store, inkTick, regions.data], // eslint-disable-line react-hooks/exhaustive-deps
+  );
   const notes: (NoteView & { text: Y.Text })[] = [];
   conn &&
     notesOf(conn.doc).forEach((m, id) => {
@@ -186,8 +205,9 @@ export function Grading() {
     (page: number, x: number, y: number) => {
       createNote(problemId ? { kind: 'point', page, x, y, problemId } : { kind: 'point', page, x, y });
       setSettings((s) => ({ ...s, tool: 'pen' }));
+      setPanelOpen(true);
     },
-    [createNote, problemId],
+    [createNote, problemId, setPanelOpen],
   );
 
   const onPinClick = useCallback(
@@ -195,8 +215,9 @@ export function Grading() {
       const n = notes.find((x) => x.id === id);
       if (n?.anchor.kind === 'point' && n.anchor.problemId) setProblemId(n.anchor.problemId);
       setSelectedNote(id);
+      setPanelOpen(true);
     },
-    [notes],
+    [notes, setPanelOpen],
   );
 
   const pins: PinView[] = notes.flatMap((n) =>
@@ -217,6 +238,7 @@ export function Grading() {
   const problemIndex = problem ? info.problems.indexOf(problem) : -1;
 
   const hasFeedback = (pid: string) =>
+    inked.has(pid) ||
     notes.some((n) => n.body.trim() && ((n.anchor.kind === 'problem' && n.anchor.problemId === pid) || (n.anchor.kind === 'point' && n.anchor.problemId === pid)));
 
   // Moving on marks the problem just left as reviewed: to the next problem
@@ -324,7 +346,7 @@ export function Grading() {
         <div className="banner">Returned {dayTime(info.layer.returnedAt)}. Changes now show to {studentName} as you make them.</div>
       )}
 
-      <div className="grading-body">
+      <div className={`grading-body${panelOpen ? ' panel-open' : ''}`}>
         <nav className="problem-rail" aria-label="Problems">
           {info.problems.map((p) => {
             const fb = hasFeedback(p.id);
@@ -369,6 +391,7 @@ export function Grading() {
               // While placing a start, a tap places it and must not also leave ink.
               settings={placing ? { ...settings, tool: 'pin' } : settings}
               onFitScale={setFitScale}
+              onZoom={(s) => setZoom(Math.min(MAX_SCALE, Math.max(MIN_SCALE, s)))}
               readOnly={!editable}
               pins={pins}
               onPinAt={onPinAt}
@@ -399,7 +422,13 @@ export function Grading() {
           )}
         </div>
 
-        <aside className="note-panel" aria-label={showThread ? 'Thread' : 'Notes'}>
+        <button className="panel-tab" aria-expanded={panelOpen} aria-controls="note-panel" onClick={() => setPanelOpen((o) => !o)} title="Show or hide notes (\)">
+          <span>Notes{problem ? ` · Problem ${problem.label}` : ''}</span>
+        </button>
+        <aside id="note-panel" className="note-panel" hidden={!panelOpen} aria-label={showThread ? 'Thread' : 'Notes'}>
+          <button className="link small panel-hide" aria-expanded={true} aria-controls="note-panel" onClick={() => setPanelOpen(false)} title="Hide notes (\)">
+            Hide notes ›
+          </button>
           {showThread ? (
             <>
               <button className="link align-start" onClick={() => setShowThread(false)}>
