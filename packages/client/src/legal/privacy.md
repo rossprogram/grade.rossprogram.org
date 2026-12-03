@@ -55,7 +55,7 @@ We may disclose information if required by law, or to protect the safety of a pa
 
 ## How long we keep it
 
-[Course information (rosters, submissions, feedback, and messages) is kept for [N years] after the end of the program year, so that students and staff can refer back to it, and then deleted.] Expired sign-in codes are of no use after ten minutes; sessions you sign out of are deleted when you sign out. Database backups are kept for 35 days.
+Course information (rosters, submissions, feedback, and messages) is kept for two years after the end of the program year, so that students and staff can refer back to it, and then deleted. Expired sign-in codes are of no use after ten minutes; sessions you sign out of are deleted when you sign out. Database backups are kept for 35 days.
 
 You may ask us to delete your information sooner (see below).
 

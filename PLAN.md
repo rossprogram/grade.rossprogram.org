@@ -193,8 +193,9 @@ Screen mocks: https://claude.ai/artifact/34wsMWLufDdEVcwtkvnTZ4
   Foundation, 1644 Andover Rd., Columbus, OH 43212; contact
   ross@rossprogram.org; Ohio law; liability capped at $10; access ends at
   roster removal or 12 months after the program, whichever comes first.
-  Still open: how long course data is kept (privacy policy, "How long we
-  keep it"), which also needs a deletion job to make it true.
+- Course data is kept for two years after the program year, then deleted
+  (privacy policy). A deletion job must exist before the first course
+  reaches that age.
 
 ## Open questions
 
