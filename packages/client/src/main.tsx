@@ -2,6 +2,7 @@ import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createBrowserRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
+import { Account } from './pages/Account.tsx';
 import { Admin } from './pages/Admin.tsx';
 import { Assignment } from './pages/Assignment.tsx';
 import { Course } from './pages/Course.tsx';
@@ -40,6 +41,7 @@ const router = createBrowserRouter([
     children: [
       { path: '/', element: <Home /> },
       { path: '/admin', element: <Admin /> },
+      { path: '/account', element: <Account /> },
       { path: '/c/:courseId', element: <Course /> },
       { path: '/c/:courseId/roster', element: <Roster /> },
       { path: '/c/:courseId/settings', element: <CourseSettings /> },

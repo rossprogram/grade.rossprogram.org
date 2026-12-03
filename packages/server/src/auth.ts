@@ -16,7 +16,7 @@ export type Person = { id: string; email: string; name: string; is_superuser: bo
  * superuser uses "view as", that is the target and `actor` is the superuser,
  * and the session can't write anything (§3).
  */
-export type Auth = { sessionId: string; actor: Person; person: Person; readOnly: boolean };
+export type Auth = { sessionId: string; actor: Person; person: Person; readOnly: boolean; via: 'session' | 'token' };
 
 export const sha256 = (s: string): Buffer => createHash('sha256').update(s).digest();
 
@@ -83,5 +83,18 @@ export async function loadSession(db: Queryable, token: string): Promise<Auth | 
   }
   // Only a superuser may view as someone; if the flag was removed, the override lapses.
   const viewing = row.target && row.actor.is_superuser ? row.target : null;
-  return { sessionId: row.session_id, actor: row.actor, person: viewing ?? row.actor, readOnly: viewing !== null };
+  return { sessionId: row.session_id, actor: row.actor, person: viewing ?? row.actor, readOnly: viewing !== null, via: 'session' };
+}
+
+/** A personal API token for external editors (§3, §6). Only some routes accept it. */
+export async function loadToken(db: Queryable, token: string): Promise<Auth | null> {
+  const row = await one<{ id: string; person: Person }>(
+    db,
+    `update api_token t set last_used_at = now() from person p
+      where t.token_hash = $1 and p.id = t.person_id
+      returning t.id, json_build_object('id', p.id, 'email', p.email, 'name', p.name, 'is_superuser', p.is_superuser) as person`,
+    [sha256(token)],
+  );
+  if (!row) return null;
+  return { sessionId: '', actor: row.person, person: row.person, readOnly: false, via: 'token' };
 }

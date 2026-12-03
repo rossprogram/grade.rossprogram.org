@@ -910,3 +910,29 @@ fieldset.plain {
   padding: 0;
   margin: 0;
 }
+
+.narrow-wide {
+  max-width: 760px;
+}
+code {
+  font: 13px ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.code-block {
+  margin: 0;
+  padding: 14px 16px;
+  background: #f3f3f1;
+  overflow-x: auto;
+  font: 12.5px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.token-fresh {
+  padding: 16px;
+  border: 1.5px solid var(--accent);
+  background: var(--accent-wash);
+}
+.token-fresh p {
+  margin: 0 0 8px;
+}
+.token {
+  word-break: break-all;
+  user-select: all;
+}

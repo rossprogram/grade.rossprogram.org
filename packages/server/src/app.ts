@@ -5,7 +5,7 @@ import cookie from '@fastify/cookie';
 import fastifyStatic from '@fastify/static';
 import websocket from '@fastify/websocket';
 import { idParamsOf, resolveAccess } from './access.ts';
-import { loadSession, SESSION_COOKIE } from './auth.ts';
+import { loadSession, loadToken, SESSION_COOKIE } from './auth.ts';
 import type { Config } from './config.ts';
 import type { Pool } from './db.ts';
 import { forbidden, HttpError, notFound, unauthorized } from './http.ts';
@@ -17,6 +17,8 @@ import { authRoutes } from './routes/auth.ts';
 import { courseRoutes } from './routes/courses.ts';
 import { feedbackRoutes } from './routes/feedback.ts';
 import { progressRoutes } from './routes/progress.ts';
+import { tokenRoutes } from './routes/tokens.ts';
+import { feedbackTexRoutes } from './routes/feedbackTex.ts';
 import { submissionRoutes } from './routes/submissions.ts';
 import type { Storage } from './storage.ts';
 
@@ -26,6 +28,8 @@ export type Deps = { config: Config; db: Pool; storage: Storage; jobs: Jobs; mai
 const PUBLIC = new Set(['/api/auth/request', '/api/auth/verify', '/api/health']);
 /** Mutations still allowed while a superuser is viewing as someone else. */
 const READ_ONLY_ALLOWED = new Set(['/api/auth/view-as', '/api/auth/logout']);
+/** The only routes a personal API token can reach (§3). */
+export const TOKEN_ROUTES = new Set(['/api/submissions/:submissionId/feedback.tex', '/api/assignments/:assignmentId/export.zip']);
 
 export async function buildApp(deps: Deps, opts: { logger?: boolean } = {}): Promise<FastifyInstance> {
   const app = Fastify({ logger: opts.logger ?? false, trustProxy: true, bodyLimit: 1024 * 1024 });
@@ -36,6 +40,12 @@ export async function buildApp(deps: Deps, opts: { logger?: boolean } = {}): Pro
   app.decorateRequest('access', null);
 
   app.addHook('onRequest', async (req) => {
+    const bearer = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '')?.[1];
+    if (bearer && TOKEN_ROUTES.has(req.routeOptions.url ?? '')) {
+      req.auth = await loadToken(deps.db, bearer);
+      if (!req.auth) throw unauthorized();
+      return;
+    }
     const token = req.cookies[SESSION_COOKIE];
     if (token) req.auth = await loadSession(deps.db, token);
   });
@@ -46,7 +56,8 @@ export async function buildApp(deps: Deps, opts: { logger?: boolean } = {}): Pro
     const mutating = req.method !== 'GET' && req.method !== 'HEAD';
     // Cookie auth + SameSite=Lax, plus an Origin check on every mutation (§3)
     // and on WebSocket upgrades, which browsers send cross-site with cookies.
-    if (mutating || req.headers.upgrade?.toLowerCase() === 'websocket') {
+    // A bearer token isn't sent automatically by browsers, so it needs no Origin check.
+    if ((mutating || req.headers.upgrade?.toLowerCase() === 'websocket') && req.auth?.via !== 'token') {
       const origin = req.headers.origin;
       if (!origin || new URL(origin).host !== req.headers.host) throw forbidden('Bad origin');
     }
@@ -78,6 +89,8 @@ export async function buildApp(deps: Deps, opts: { logger?: boolean } = {}): Pro
   await app.register(submissionRoutes(deps));
   await app.register(feedbackRoutes(deps));
   await app.register(progressRoutes(deps));
+  await app.register(tokenRoutes(deps));
+  await app.register(feedbackTexRoutes(deps));
 
   // Production: serve the built client, with the SPA's index for unknown paths.
   const dist = deps.config.clientDist && resolve(deps.config.clientDist);

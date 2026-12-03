@@ -38,7 +38,7 @@ async function submissionWithLayer(db: Queryable, submissionId: string) {
 
 const StuckBody = z.object({ reason: z.string().trim().max(500).nullable() });
 
-export function feedbackRoutes({ db, layers, jobs, config }: Deps) {
+export function makeReturn({ db, layers, jobs, config }: Pick<Deps, 'db' | 'layers' | 'jobs' | 'config'>) {
   /**
    * Return a layer (§4.4): mark every problem not yet marked as reviewed,
    * force a projection, set returned_at, and email the student the first time.
@@ -77,6 +77,12 @@ export function feedbackRoutes({ db, layers, jobs, config }: Deps) {
     }
     return { returnedAt: r!.returned_at, emailed: r!.first };
   }
+  return returnSubmission;
+}
+
+export function feedbackRoutes(deps: Deps) {
+  const { db, layers } = deps;
+  const returnSubmission = makeReturn(deps);
 
   return async (app: FastifyInstance) => {
     /**

@@ -9,6 +9,10 @@ import { many, one, tx } from '../db.ts';
 import { looksLikePdf, looksLikeText, safeName } from '../files.ts';
 import { badRequest, notFound, parse } from '../http.ts';
 import { SUBMISSION_COLUMNS } from './assignments.ts';
+import { readFile } from 'node:fs/promises';
+import { etagOf, feedbackTexOf } from '../layers/texSync.ts';
+
+const PUSH_SCRIPT = new URL('../export/push-feedback.mjs', import.meta.url);
 
 const Kind = z.enum(['pdf', 'tex']);
 const SlotBody = z.object({ kind: Kind, size: z.number().int().positive(), name: z.string().max(255) });
@@ -20,7 +24,7 @@ const CONTENT_TYPE = { pdf: 'application/pdf', tex: 'text/x-tex' } as const;
 const uploadPrefix = (courseId: string, assignmentId: string, studentId: string) =>
   `courses/${courseId}/assignments/${assignmentId}/students/${studentId}/`;
 
-export function submissionRoutes({ db, storage, jobs, config }: Deps) {
+export function submissionRoutes({ db, storage, jobs, config, layers }: Deps) {
   return async (app: FastifyInstance) => {
     /**
      * Step 1 of submitting: a presigned PUT for one file. Size and type are
@@ -119,8 +123,8 @@ export function submissionRoutes({ db, storage, jobs, config }: Deps) {
 
     /**
      * Bulk export (§6), streamed: each student's latest submission, read from
-     * storage one file at a time, never buffered whole. feedback.tex stubs and
-     * the push script arrive with step 7.
+     * storage one file at a time, never buffered whole, with its current
+     * feedback.tex beside it and a script that pushes edited files back.
      */
     app.get('/api/assignments/:assignmentId/export.zip', async (req, reply) => {
       requireStaff(req);
@@ -134,10 +138,11 @@ export function submissionRoutes({ db, storage, jobs, config }: Deps) {
         source_kind: 'pdf' | 'tex';
         source_key: string;
         pdf_key: string | null;
+        layer_id: string | null;
       }>(
         db,
-        `select distinct on (s.student_id) s.id, p.name, p.email, s.version, s.source_kind, s.source_key, s.pdf_key
-           from submission s join person p on p.id = s.student_id
+        `select distinct on (s.student_id) s.id, p.name, p.email, s.version, s.source_kind, s.source_key, s.pdf_key, l.id as layer_id
+           from submission s join person p on p.id = s.student_id left join feedback_layer l on l.submission_id = s.id
           where s.assignment_id = $1
           order by s.student_id, s.version desc`,
         [assignmentId],
@@ -146,13 +151,21 @@ export function submissionRoutes({ db, storage, jobs, config }: Deps) {
 
       const root = safeName(assignment!.title);
       const used = new Set<string>();
-      const manifest: Record<string, { submissionId: string; version: number }> = {};
+      const problems = await many<{ id: string; label: string }>(
+        db,
+        'select id, label from problem where assignment_id = $1 order by position',
+        [assignmentId],
+      );
+      const manifest: Record<string, { submissionId: string; version: number; etag: string }> = {};
       const files: { path: string; key: string }[] = [];
+      const texts: { path: string; text: string }[] = [];
       for (const r of rows) {
         let dir = safeName(r.name || r.email.split('@')[0]!);
         if (used.has(dir.toLowerCase())) dir = safeName(`${dir} (${r.email})`);
         used.add(dir.toLowerCase());
-        manifest[dir] = { submissionId: r.id, version: r.version };
+        const tex = r.layer_id ? await layers.read(r.layer_id, (doc) => feedbackTexOf(doc, problems)) : '';
+        manifest[dir] = { submissionId: r.id, version: r.version, etag: etagOf(tex) };
+        texts.push({ path: `${root}/${dir}/feedback.tex`, text: tex });
         const pdf = r.pdf_key ?? (r.source_kind === 'pdf' ? r.source_key : null);
         if (pdf) files.push({ path: `${root}/${dir}/submission.pdf`, key: pdf });
         if (r.source_kind === 'tex') files.push({ path: `${root}/${dir}/submission.tex`, key: r.source_key });
@@ -163,10 +176,17 @@ export function submissionRoutes({ db, storage, jobs, config }: Deps) {
       reply.header('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(root)}.zip`);
       void (async () => {
         try {
-          zip.append(JSON.stringify({ assignmentId, exportedAt: new Date().toISOString(), submissions: manifest }, null, 2), {
-            name: `${root}/manifest.json`,
-          });
+          zip.append(
+            JSON.stringify({ assignmentId, baseUrl: config.publicUrl, exportedAt: new Date().toISOString(), submissions: manifest }, null, 2),
+            { name: `${root}/manifest.json` },
+          );
           await once(zip, 'entry');
+          zip.append(await readFile(PUSH_SCRIPT), { name: `${root}/push-feedback.mjs` });
+          await once(zip, 'entry');
+          for (const t of texts) {
+            zip.append(t.text, { name: t.path });
+            await once(zip, 'entry');
+          }
           for (const f of files) {
             zip.append(await storage.getStream(f.key), { name: f.path });
             await once(zip, 'entry'); // one storage stream open at a time

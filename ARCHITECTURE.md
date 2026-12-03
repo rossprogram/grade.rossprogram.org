@@ -451,6 +451,9 @@ See the hint for 4.
 - An unknown label rejects the whole `PUT` with 422 and names the line.
 
 The parser and serializer live in `shared` and round-trip exactly.
+**(new)** A note line that would read as a marker is written with one more
+`%` and read back with one less, so any text round-trips (property-tested).
+Empty notes are left out of the file and never touched by a `PUT`.
 
 ### Semantics
 
@@ -465,6 +468,12 @@ The parser and serializer live in `shared` and round-trip exactly.
 - Strokes and point-anchored notes are never read or written by this path.
 - The layer stays a draft unless `?return=true` is given, which then runs the
   normal return operation.
+- **(new)** A replaced note is deleted and written anew in the token owner's
+  name (note authorship is immutable, §4.2). The ETag check and the edit run
+  in one synchronous transaction on the live document, so no browser edit can
+  fall between them. Personal tokens are created and revoked on the Account
+  page and shown once; requests with a bearer token skip the Origin check,
+  since browsers never attach one by themselves.
 
 ### Bulk export
 
@@ -473,7 +482,7 @@ objects, without buffering whole files:
 
 ```
 <assignment>/
-  push-feedback            # script; reads a token from the environment
+  push-feedback.mjs        # Node script; reads GRADE_TOKEN from the environment
   manifest.json            # directory → submission id, ETag at export time
   <Family, Given>/
     submission.pdf

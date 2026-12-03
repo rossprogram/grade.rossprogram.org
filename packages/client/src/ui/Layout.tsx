@@ -50,7 +50,9 @@ export function Header({ crumbs = [] }: { crumbs?: Crumb[] }) {
       </nav>
       <div className="who">
         {me.canViewAs && !me.viewingAs && <Link to="/admin">Admin</Link>}
-        <span className="muted">{me.person.name || me.person.email}</span>
+        <Link to="/account" className="muted">
+          {me.person.name || me.person.email}
+        </Link>
         {!me.viewingAs && (
           <button className="link" onClick={signOut}>
             Sign out
