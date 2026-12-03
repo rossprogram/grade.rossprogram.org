@@ -47,6 +47,20 @@ test('submit, grade, return, read, live edit', async ({ browser }) => {
   await grader.getByRole('button', { name: '+ Note on problem 1' }).click();
   await grader.locator('.cm-content').first().pressSequentially('Your base case is $n = 1$; the claim starts at $n = 0$.');
   await expect(grader.locator('.note-card .rendered .katex').first()).toBeVisible();
+  // Mark where problem 1 starts: a tab in the margin and a bar along its extent.
+  const inkBefore = await inkPixels(grader);
+  await grader.getByRole('button', { name: 'Mark where problem 1 starts' }).click();
+  const page0 = (await grader.locator('[data-page="0"]').boundingBox())!;
+  await grader.mouse.click(page0.x + page0.width * 0.5, page0.y + page0.height * 0.15);
+  await expect(grader.getByLabel('Problem 1 starts here')).toBeVisible();
+  await expect(grader.locator('.region-band').first()).toBeVisible();
+  await expect(grader.getByText(/Starts on page 1/)).toBeVisible();
+  expect(await inkPixels(grader)).toBe(inkBefore); // placing a start leaves no ink
+  await grader.screenshot({ path: 'test-results/grading-view.png' });
+  await grader.getByRole('button', { name: 'By problem' }).click();
+  await expect(grader).toHaveURL(/by=problem/);
+  await grader.getByRole('button', { name: 'By student' }).click();
+
   await grader.getByRole('button', { name: 'Mark reviewed →' }).click();
   await expect(grader.getByRole('button', { name: /Problem 1, has feedback/ })).toBeVisible();
   // The question is waiting in the thread; answer it from the grading view.

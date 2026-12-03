@@ -13,6 +13,11 @@ export type PinView = { id: string; label: string; page: number; x: number; y: n
 
 export type ViewerControl = { scrollToPage(page: number, y?: number): void };
 
+/** Where a problem starts (a navigation aid, ARCHITECTURE.md §5.4). */
+export type RegionMark = { problemId: string; label: string; page: number; y: number; current: boolean };
+/** The current problem's extent, as one segment per page it spans. */
+export type BandSegment = { page: number; top: number; bottom: number };
+
 type Props = {
   pdf: LoadedPdf;
   store: InkStore;
@@ -27,9 +32,17 @@ type Props = {
   onPinAt?: (page: number, x: number, y: number) => void;
   onPinClick?: (id: string) => void;
   controlRef?: RefObject<ViewerControl | null>;
+  regionMarks?: RegionMark[];
+  band?: BandSegment[];
+  /** A start marker was dragged to a new height on its page. */
+  onMarkMove?: (problemId: string, page: number, y: number) => void;
+  /** While set, the next tap on a page reports where (placing a problem's start). */
+  onPlaceAt?: ((page: number, y: number) => void) | null;
 };
 
-export function Viewer({ pdf, store, scale, settings, onFitScale, statsRef, readOnly, pins, onPinAt, onPinClick, controlRef }: Props) {
+export function Viewer(props: Props) {
+  const { pdf, store, scale, settings, onFitScale, statsRef, readOnly, pins, onPinAt, onPinClick, controlRef } = props;
+  const { regionMarks, band, onMarkMove, onPlaceAt } = props;
   const deskRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<InkInput | null>(null);
   const [near, setNear] = useState<ReadonlySet<number>>(() => new Set());
@@ -60,12 +73,14 @@ export function Viewer({ pdf, store, scale, settings, onFitScale, statsRef, read
 
   // The pin tool: a tap (pen, mouse or finger) on a page places a pin.
   const onDeskClick = (e: React.MouseEvent) => {
-    if (settings.tool !== 'pin' || !onPinAt || readOnly) return;
     const el = (e.target as Element).closest<HTMLElement>('[data-page]');
-    if (!el || (e.target as Element).closest('.pin')) return;
+    if (!el || (e.target as Element).closest('.pin, .region-mark')) return;
     const r = el.getBoundingClientRect();
     const k = Number(el.dataset.scale);
-    onPinAt(Number(el.dataset.page), (e.clientX - r.left) / k, (e.clientY - r.top) / k);
+    const page = Number(el.dataset.page);
+    if (onPlaceAt) return onPlaceAt(page, (e.clientY - r.top) / k);
+    if (settings.tool !== 'pin' || !onPinAt || readOnly) return;
+    onPinAt(page, (e.clientX - r.left) / k, (e.clientY - r.top) / k);
   };
 
   useEffect(() => {
@@ -116,7 +131,7 @@ export function Viewer({ pdf, store, scale, settings, onFitScale, statsRef, read
   }, [pdf]);
 
   return (
-    <div className={`desk${settings.tool === 'pin' && !readOnly ? ' pinning' : ''}`} ref={deskRef} onClick={onDeskClick}>
+    <div className={`desk${(settings.tool === 'pin' && !readOnly) || onPlaceAt ? ' pinning' : ''}`} ref={deskRef} onClick={onDeskClick}>
       {pdf.sizes.map((size, i) => (
         <PageView
           key={i}
@@ -128,6 +143,9 @@ export function Viewer({ pdf, store, scale, settings, onFitScale, statsRef, read
           store={store}
           pins={pins?.filter((p) => p.page === i)}
           onPinClick={onPinClick}
+          marks={regionMarks?.filter((m) => m.page === i)}
+          band={band?.filter((b) => b.page === i)}
+          onMarkMove={readOnly ? undefined : onMarkMove}
         />
       ))}
     </div>
@@ -143,9 +161,13 @@ type PageProps = {
   store: InkStore;
   pins?: PinView[];
   onPinClick?: (id: string) => void;
+  marks?: RegionMark[];
+  band?: BandSegment[];
+  onMarkMove?: (problemId: string, page: number, y: number) => void;
 };
 
-const PageView = memo(function PageView({ doc, index, size, scale, near, store, pins, onPinClick }: PageProps) {
+const PageView = memo(function PageView(props: PageProps) {
+  const { doc, index, size, scale, near, store, pins, onPinClick, marks, band, onMarkMove } = props;
   const pdfCanvas = useRef<HTMLCanvasElement>(null);
   const inkCanvas = useRef<HTMLCanvasElement>(null);
   const w = Math.round(size.width * scale);
@@ -184,6 +206,12 @@ const PageView = memo(function PageView({ doc, index, size, scale, near, store, 
       <div className="pdf-page" data-page={index} data-scale={pageScale} style={{ width: w, height: h }}>
         <canvas ref={pdfCanvas} className="pdf-canvas" />
         <canvas ref={inkCanvas} className="ink-canvas" />
+        {band?.map((b, i) => (
+          <div key={`band-${i}`} className="region-band" style={{ top: b.top * pageScale, height: Math.max(4, (b.bottom - b.top) * pageScale) }} />
+        ))}
+        {marks?.map((m) => (
+          <RegionMarker key={m.problemId} mark={m} pageScale={pageScale} pageHeight={size.height} page={index} onMove={onMarkMove} />
+        ))}
         {pins?.map((p) => (
           <button
             key={p.id}
@@ -203,3 +231,48 @@ const PageView = memo(function PageView({ doc, index, size, scale, near, store, 
     </div>
   );
 });
+
+/**
+ * A problem's start, in the page margin. Dragging it (pen, mouse or finger)
+ * moves the start on this page: the "one drag" that fixes a wrong split.
+ */
+function RegionMarker(props: {
+  mark: RegionMark;
+  pageScale: number;
+  pageHeight: number;
+  page: number;
+  onMove?: (problemId: string, page: number, y: number) => void;
+}) {
+  const { mark, pageScale, onMove } = props;
+  const [dragY, setDragY] = useState<number | null>(null);
+  const start = useRef<{ clientY: number; y: number } | null>(null);
+  const y = dragY ?? mark.y;
+  return (
+    <div
+      className={`region-mark${mark.current ? ' current' : ''}${onMove ? ' movable' : ''}`}
+      style={{ top: y * pageScale }}
+      title={onMove ? `Problem ${mark.label} starts here. Drag to move.` : `Problem ${mark.label}`}
+      aria-label={`Problem ${mark.label} starts here`}
+      onPointerDown={(e) => {
+        if (!onMove) return;
+        e.stopPropagation();
+        e.preventDefault();
+        (e.target as Element).setPointerCapture?.(e.pointerId);
+        start.current = { clientY: e.clientY, y: mark.y };
+      }}
+      onPointerMove={(e) => {
+        if (!start.current) return;
+        const next = start.current.y + (e.clientY - start.current.clientY) / pageScale;
+        setDragY(Math.max(0, Math.min(props.pageHeight, next)));
+      }}
+      onPointerUp={() => {
+        if (start.current && dragY !== null && Math.abs(dragY - mark.y) > 1) onMove?.(mark.problemId, props.page, dragY);
+        start.current = null;
+        setDragY(null);
+      }}
+      onClick={(e) => e.stopPropagation()}
+    >
+      {mark.label}
+    </div>
+  );
+}

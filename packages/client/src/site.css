@@ -995,3 +995,24 @@ code {
 .reuse-text p {
   margin: 0;
 }
+
+.segmented {
+  display: flex;
+  border: 1px solid var(--ink);
+}
+.segmented button {
+  height: 36px;
+  padding: 0 12px;
+  border: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 500 13px var(--font);
+  cursor: pointer;
+}
+.segmented button[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--paper);
+}
+.region-line {
+  margin-top: -12px;
+}

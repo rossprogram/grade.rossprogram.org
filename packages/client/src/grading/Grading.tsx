@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import * as Y from 'yjs';
 import { addNote, notesOf, readNote, reviewsOf, type Anchor, type NoteView } from '@grade/shared';
-import { post, useApi, type Problem, type RosterEntry } from '../api.ts';
+import { del, post, put, useApi, type Problem, type RosterEntry } from '../api.ts';
 import { day, dayTime } from '../format.ts';
 import type { InkSettings } from '../ink/input.ts';
 import { InkStore, newId } from '../ink/store.ts';
@@ -11,7 +11,7 @@ import { loadPdf, type LoadedPdf } from '../pdf.ts';
 import { macrosFromPreamble, type Macros } from '../tex.ts';
 import { ErrorText } from '../ui/Layout.tsx';
 import { useReadOnly } from '../ui/session.tsx';
-import { Viewer, type PinView, type ViewerControl } from '../Viewer.tsx';
+import { Viewer, type BandSegment, type PinView, type RegionMark, type ViewerControl } from '../Viewer.tsx';
 import { NoteEditor } from './NoteEditor.tsx';
 import { ReuseList } from './ReuseList.tsx';
 import { Thread } from '../ui/Thread.tsx';
@@ -61,10 +61,31 @@ export function Grading() {
   const names = useMemo(() => new Map((roster.data ?? []).map((p) => [p.personId, p.name || p.email])), [roster.data]);
   const macros = useMemo(() => macrosFromPreamble(info?.assignment.macroPreamble ?? ''), [info?.assignment.macroPreamble]);
 
-  const [problemId, setProblemId] = useState<string | null>(null);
+  // By student (all problems of one submission) or by problem (one problem
+  // across submissions): two views of the same layer (PLAN.md, Principles).
+  const [params, setParams] = useSearchParams();
+  const byProblem = params.get('by') === 'problem';
+  const [problemId, setProblemIdState] = useState<string | null>(params.get('problem'));
+  const setProblemId = useCallback(
+    (id: string | null) => {
+      setProblemIdState(id);
+      setParams(
+        (p) => {
+          const n = new URLSearchParams(p);
+          if (id) n.set('problem', id);
+          else n.delete('problem');
+          return n;
+        },
+        { replace: true },
+      );
+    },
+    [setParams],
+  );
   useEffect(() => {
-    if (info && problemId === null) setProblemId(info.problems[0]?.id ?? null);
-  }, [info, problemId]);
+    if (info && (problemId === null || !info.problems.some((p) => p.id === problemId))) setProblemId(info.problems[0]?.id ?? null);
+  }, [info, problemId, setProblemId]);
+  const regions = useApi<{ problemId: string; page: number; y: number; source: 'model' | 'staff' }[]>(`/api/submissions/${submissionId}/regions`);
+  const [placing, setPlacing] = useState(false);
 
   const presenceMe = useMemo(
     () => (info ? { id: info.me.id, name: info.me.name, problem: problemId } : null),
@@ -120,6 +141,17 @@ export function Grading() {
   const [focusNote, setFocusNote] = useState<string | null>(null);
   const viewer = useRef<ViewerControl | null>(null);
 
+  // Choosing a problem scrolls to where it starts (once per submission and problem).
+  const scrolledTo = useRef('');
+  useEffect(() => {
+    if (!pdf || !problemId || !regions.data) return;
+    const key = `${submissionId}:${problemId}`;
+    const r = regions.data.find((x) => x.problemId === problemId);
+    if (!r || scrolledTo.current === key) return;
+    scrolledTo.current = key;
+    setTimeout(() => viewer.current?.scrollToPage(r.page, r.y), 50);
+  }, [pdf, problemId, regions.data, submissionId]);
+
   const createNote = useCallback(
     (anchor: Anchor) => {
       if (!conn || !info) return;
@@ -158,6 +190,7 @@ export function Grading() {
   if (!info) return null;
 
   const idx = info.queue.findIndex((x) => x.submissionId === submissionId);
+  const go = (sub: string) => navigate(`/grade/${sub}?${byProblem && problemId ? `by=problem&problem=${problemId}` : ''}`);
   const prev = idx > 0 ? info.queue[idx - 1] : undefined;
   const next = idx >= 0 && idx < info.queue.length - 1 ? info.queue[idx + 1] : undefined;
   const studentName = info.student.name || info.student.email;
@@ -167,11 +200,43 @@ export function Grading() {
   const hasFeedback = (pid: string) =>
     notes.some((n) => n.body.trim() && ((n.anchor.kind === 'problem' && n.anchor.problemId === pid) || (n.anchor.kind === 'point' && n.anchor.problemId === pid)));
 
+  // Moving on marks the problem just left as reviewed: to the next problem
+  // by student, to the next student by problem.
   const markReviewedAndAdvance = () => {
     if (!problem || !reviews) return;
     reviews.set(problem.id, { by: info.me.id, at: Date.now() });
+    if (byProblem) {
+      if (next) go(next.submissionId);
+      return;
+    }
     const nextProblem = info.problems[problemIndex + 1];
     if (nextProblem) setProblemId(nextProblem.id);
+  };
+
+  // Regions: start markers, the current problem's extent, and placing a start.
+  const regionOf = new Map((regions.data ?? []).map((r) => [r.problemId, r]));
+  const marks: RegionMark[] = info.problems.flatMap((p) => {
+    const r = regionOf.get(p.id);
+    return r ? [{ problemId: p.id, label: p.label, page: r.page, y: r.y, current: p.id === problemId }] : [];
+  });
+  const band: BandSegment[] = (() => {
+    const r = problem && regionOf.get(problem.id);
+    if (!r || !pdf) return [];
+    const later = marks
+      .filter((m) => m.page > r.page || (m.page === r.page && m.y > r.y))
+      .sort((a, b) => a.page - b.page || a.y - b.y)[0];
+    const endPage = later ? later.page : pdf.sizes.length - 1;
+    const out: BandSegment[] = [];
+    for (let pg = r.page; pg <= endPage; pg++) {
+      const top = pg === r.page ? r.y : 0;
+      const bottom = later && pg === later.page ? later.y : pdf.sizes[pg]!.height;
+      if (bottom > top) out.push({ page: pg, top, bottom });
+    }
+    return out;
+  })();
+  const setStart = async (pid: string, page: number, y: number) => {
+    await put(`/api/submissions/${submissionId}/regions/${pid}`, { page, y: Math.max(0, y) });
+    regions.reload();
   };
 
   const editable = !readOnly && conn?.status !== 'closed';
@@ -186,7 +251,7 @@ export function Grading() {
           <span className="muted small">due {day(info.assignment.dueAt)}</span>
         </div>
         <div className="student-nav">
-          <button className="icon-btn" aria-label="Previous student" disabled={!prev} onClick={() => prev && navigate(`/grade/${prev.submissionId}`)}>
+          <button className="icon-btn" aria-label="Previous student" disabled={!prev} onClick={() => prev && go(prev.submissionId)}>
             ←
           </button>
           <div className="student-nav-label">
@@ -196,11 +261,19 @@ export function Grading() {
               {info.versionCount > info.version && ` (v${info.versionCount} is newer)`} · {info.late ? 'late' : 'on time'}
             </div>
           </div>
-          <button className="icon-btn" aria-label="Next student" disabled={!next} onClick={() => next && navigate(`/grade/${next.submissionId}`)}>
+          <button className="icon-btn" aria-label="Next student" disabled={!next} onClick={() => next && go(next.submissionId)}>
             →
           </button>
         </div>
         <div className="row compact">
+          <div className="segmented" role="group" aria-label="Grade">
+            <button aria-pressed={!byProblem} onClick={() => setParams((p) => (p.delete('by'), p), { replace: true })}>
+              By student
+            </button>
+            <button aria-pressed={byProblem} onClick={() => setParams((p) => (p.set('by', 'problem'), p), { replace: true })}>
+              By problem
+            </button>
+          </div>
           <div className="presence" aria-label={`Also here: ${others.map((o) => o.name).join(', ') || 'nobody'}`}>
             <span className="avatar me">You</span>
             {others.map((o) => (
@@ -265,13 +338,25 @@ export function Grading() {
               pdf={pdf}
               store={store}
               scale={scale}
-              settings={settings}
+              // While placing a start, a tap places it and must not also leave ink.
+              settings={placing ? { ...settings, tool: 'pin' } : settings}
               onFitScale={setFitScale}
               readOnly={!editable}
               pins={pins}
               onPinAt={onPinAt}
               onPinClick={onPinClick}
               controlRef={viewer}
+              regionMarks={marks}
+              band={band}
+              onMarkMove={editable ? (pid, page, y) => void setStart(pid, page, y) : undefined}
+              onPlaceAt={
+                placing && problem
+                  ? (page, y) => {
+                      setPlacing(false);
+                      void setStart(problem.id, page, y);
+                    }
+                  : null
+              }
             />
           ) : (
             <div className="desk desk-message">
@@ -327,6 +412,35 @@ export function Grading() {
             </div>
           )}
 
+          {problem && editable && pdf && (
+            <div className="row compact small region-line">
+              {placing ? (
+                <>
+                  <span className="strong">Tap the page where problem {problem.label} starts.</span>
+                  <button className="link" onClick={() => setPlacing(false)}>
+                    Cancel
+                  </button>
+                </>
+              ) : regionOf.has(problem.id) ? (
+                <>
+                  <span className="muted">
+                    Starts on page {regionOf.get(problem.id)!.page + 1}
+                    {regionOf.get(problem.id)!.source === 'model' ? ', found automatically' : ''}; drag its tab to adjust.
+                  </span>
+                  <button className="link" onClick={() => setPlacing(true)}>
+                    Place again
+                  </button>
+                  <button className="link" onClick={() => void del(`/api/submissions/${submissionId}/regions/${problem.id}`).then(regions.reload)}>
+                    Clear
+                  </button>
+                </>
+              ) : (
+                <button className="link" onClick={() => setPlacing(true)}>
+                  Mark where problem {problem.label} starts
+                </button>
+              )}
+            </div>
+          )}
           {problem && (
             <NoteSection
               title={`Problem ${problem.label}`}

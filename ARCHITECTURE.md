@@ -85,7 +85,7 @@ weight.
 | `problem` | `assignment_id`, `position`, `label` | Stable id; `position` orders, `label` displays ("3", "3b"). |
 | `submission` | `assignment_id`, `student_id`, `version`, `source_kind` (`pdf`/`tex`), `source_key`, `pdf_key`, `page_count`, `processing_state`, `submitted_at` | One row per upload. Unique on (assignment, student, version). |
 | `compile_run` | `submission_id`, `state`, `log_key`, `engine`, `duration_ms` | Only for TeX sources. |
-| `problem_region` | `submission_id`, `problem_id`, `page`, `y_top`, `y_bottom`, `source` (`model`/`staff`) | The split. A staff row is never overwritten by the model. |
+| `problem_region` | `submission_id`, `problem_id`, `page`, `y`, `source` (`model`/`staff`) | The split. A staff row is never overwritten by the model. **(new)** Only the start is stored; a region runs to the next problem's start. |
 
 `processing_state` is `pending`, `ready`, or `failed`. It describes the file,
 not the grading, and feeds the needs-attention list.
@@ -420,6 +420,13 @@ Input: the submission PDF and the confirmed `problem` list. Output:
 
 Regions are used only to scroll and highlight. The viewer always loads the
 whole document, so a wrong region costs one scroll.
+
+**(new)** In the grading view each start is a tab in the page margin that a
+grader drags to move (pen, mouse or finger), or places with one tap ("Mark
+where problem 3 starts"); the current problem's extent is a purple bar down
+the margin. "By problem" keeps the problem fixed while previous/next move
+between students, and "Mark reviewed →" then advances to the next student.
+The mode and problem live in the URL (`?by=problem&problem=…`).
 
 The model id is configuration (`SPLIT_MODEL`, currently `claude-haiku-5-5`).
 
