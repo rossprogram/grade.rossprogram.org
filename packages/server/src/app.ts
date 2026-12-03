@@ -34,7 +34,19 @@ const READ_ONLY_ALLOWED = new Set(['/api/auth/view-as', '/api/auth/logout']);
 export const TOKEN_ROUTES = new Set(['/api/submissions/:submissionId/feedback.tex', '/api/assignments/:assignmentId/export.zip']);
 
 export async function buildApp(deps: Deps, opts: { logger?: boolean } = {}): Promise<FastifyInstance> {
-  const app = Fastify({ logger: opts.logger ?? false, trustProxy: true, bodyLimit: 1024 * 1024 });
+  const app = Fastify({
+    // The privacy policy says IP addresses are not stored: log requests without them.
+    logger: opts.logger
+      ? {
+          serializers: {
+            req: (req) => ({ method: req.method, url: req.url.replace(/\?.*$/, '') }),
+            res: (res) => ({ statusCode: res.statusCode }),
+          },
+        }
+      : false,
+    trustProxy: true,
+    bodyLimit: 1024 * 1024,
+  });
   await app.register(cookie);
   await app.register(websocket, { options: { maxPayload: 4 * 1024 * 1024 } });
 

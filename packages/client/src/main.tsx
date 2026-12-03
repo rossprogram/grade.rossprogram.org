@@ -8,6 +8,7 @@ import { Assignment } from './pages/Assignment.tsx';
 import { Course } from './pages/Course.tsx';
 import { CourseSettings } from './pages/CourseSettings.tsx';
 import { Home } from './pages/Home.tsx';
+import { Legal } from './pages/Legal.tsx';
 import { Login } from './pages/Login.tsx';
 import { NewAssignment } from './pages/NewAssignment.tsx';
 import { Roster } from './pages/Roster.tsx';
@@ -24,6 +25,8 @@ const Grading = lazy(() => import('./grading/Grading.tsx').then((m) => ({ defaul
 
 const router = createBrowserRouter([
   { path: '/login', element: <Login /> },
+  { path: '/privacy', element: <Legal doc="privacy" /> },
+  { path: '/terms', element: <Legal doc="terms" /> },
   {
     path: '/spike',
     element: (

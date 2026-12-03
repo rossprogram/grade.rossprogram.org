@@ -2,6 +2,7 @@ import { useState, type SubmitEvent } from 'react';
 import { useSearchParams } from 'react-router';
 import { post } from '../api.ts';
 import { ErrorText } from '../ui/Layout.tsx';
+import { LegalFooter } from './Legal.tsx';
 
 export function Login() {
   const [params] = useSearchParams();
@@ -95,6 +96,11 @@ export function Login() {
           </div>
         </form>
       )}
+      <p className="hint">
+        By signing in you agree to the <a href="/terms">terms of use</a>; see how we handle your information in the{' '}
+        <a href="/privacy">privacy policy</a>.
+      </p>
+      <LegalFooter />
     </main>
   );
 }

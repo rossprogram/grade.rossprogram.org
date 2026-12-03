@@ -177,9 +177,15 @@ Screen mocks: https://claude.ai/artifact/34wsMWLufDdEVcwtkvnTZ4
 
 - Only instructors create problem sets and edit the roster; graders grade.
 - Uploads are capped at 50 MB.
+- A model may split submissions (find where each problem starts) and list
+  the problems in a problem-set handout. It never grades or writes feedback.
+  The privacy policy says so. On by default for new courses; the superuser
+  can switch it off per course.
+- The privacy policy and terms of use are drafted in
+  `packages/client/src/legal/` and served at `/privacy` and `/terms`; they
+  need review by counsel before launch.
 
 ## Open questions
 
 - Thresholds for "not started" and "draft untouched" in the needs-attention
   list.
-- Policy check on sending student work (minors) to the model API.

@@ -1027,3 +1027,35 @@ code {
   border: 1.5px solid var(--accent);
   background: var(--accent-wash);
 }
+
+.site-footer {
+  display: flex;
+  gap: 20px;
+  padding: 24px 40px 40px;
+  border-top: 1px solid var(--rule);
+  font-size: 13px;
+}
+.site-footer a {
+  color: var(--muted-strong);
+}
+.login .site-footer {
+  padding: 24px 0 0;
+}
+.legal {
+  max-width: 720px;
+  gap: 0;
+  line-height: 1.6;
+}
+.legal h1 {
+  font-size: 48px;
+  letter-spacing: -0.03em;
+  margin: 0 0 16px;
+}
+.legal h2 {
+  font-size: 20px;
+  margin: 32px 0 8px;
+}
+.legal p,
+.legal ul {
+  margin: 0 0 12px;
+}

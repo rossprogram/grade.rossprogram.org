@@ -632,15 +632,14 @@ produces strokes in that shape and everything later depends on it.
 
 ## 12. Open questions
 
-Settled: only instructors create problem sets and edit the roster (routes use
+Settled: a model may split submissions and list problems (`ai_enabled`
+defaults to on; the superuser can switch it off per course). Only instructors create problem sets and edit the roster (routes use
 `instructor(course)`); uploads are capped at 50 MB (`MAX_UPLOAD_MB`).
 
 Carried from PLAN.md:
 
 - Threshold values for "not started" and "draft untouched". The mechanism is
   per-course columns (§8).
-- Policy on sending minors' work to the model API. Handled by the
-  `ai_enabled` gate (§5.4) until decided.
 
 Raised by this document:
 

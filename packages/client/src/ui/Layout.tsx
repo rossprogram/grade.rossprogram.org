@@ -68,6 +68,10 @@ export function Page({ crumbs, children }: { crumbs?: Crumb[]; children: ReactNo
     <>
       <Header crumbs={crumbs} />
       <main className="page">{children}</main>
+      <footer className="site-footer">
+        <Link to="/privacy">Privacy</Link>
+        <Link to="/terms">Terms</Link>
+      </footer>
     </>
   );
 }
