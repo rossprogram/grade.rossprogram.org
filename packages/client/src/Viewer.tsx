@@ -131,12 +131,21 @@ export function Viewer(props: Props) {
   }, [pdf]);
 
   return (
-    <div className={`desk${(settings.tool === 'pin' && !readOnly) || onPlaceAt ? ' pinning' : ''}`} ref={deskRef} onClick={onDeskClick}>
+    // Focusable so the pages can be scrolled from the keyboard (arrow keys, Page Up/Down).
+    <div
+      className={`desk${(settings.tool === 'pin' && !readOnly) || onPlaceAt ? ' pinning' : ''}`}
+      ref={deskRef}
+      onClick={onDeskClick}
+      tabIndex={0}
+      role="region"
+      aria-label={`Submitted work, ${pdf.sizes.length} page${pdf.sizes.length === 1 ? '' : 's'}`}
+    >
       {pdf.sizes.map((size, i) => (
         <PageView
           key={i}
           doc={pdf.doc}
           index={i}
+          count={pdf.sizes.length}
           size={size}
           scale={scale}
           near={near.has(i)}
@@ -155,6 +164,7 @@ export function Viewer(props: Props) {
 type PageProps = {
   doc: PDFDocumentProxy;
   index: number;
+  count: number;
   size: PageSize;
   scale: number;
   near: boolean;
@@ -167,7 +177,7 @@ type PageProps = {
 };
 
 const PageView = memo(function PageView(props: PageProps) {
-  const { doc, index, size, scale, near, store, pins, onPinClick, marks, band, onMarkMove } = props;
+  const { doc, index, count, size, scale, near, store, pins, onPinClick, marks, band, onMarkMove } = props;
   const pdfCanvas = useRef<HTMLCanvasElement>(null);
   const inkCanvas = useRef<HTMLCanvasElement>(null);
   const w = Math.round(size.width * scale);
@@ -204,8 +214,9 @@ const PageView = memo(function PageView(props: PageProps) {
   return (
     <div className="page-wrap">
       <div className="pdf-page" data-page={index} data-scale={pageScale} style={{ width: w, height: h }}>
-        <canvas ref={pdfCanvas} className="pdf-canvas" />
-        <canvas ref={inkCanvas} className="ink-canvas" />
+        <canvas ref={pdfCanvas} className="pdf-canvas" role="img" aria-label={`Page ${index + 1} of ${count}`} />
+        {/* Handwritten feedback has no text form; written notes are the text channel. */}
+        <canvas ref={inkCanvas} className="ink-canvas" aria-hidden="true" />
         {band?.map((b, i) => (
           <div key={`band-${i}`} className="region-band" style={{ top: b.top * pageScale, height: Math.max(4, (b.bottom - b.top) * pageScale) }} />
         ))}

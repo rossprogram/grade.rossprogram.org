@@ -3,6 +3,7 @@ import { Link, Outlet } from 'react-router';
 import { post } from '../api.ts';
 import { SiteName } from './SiteName.tsx';
 import { useSession } from './session.tsx';
+import { useTitle } from './title.ts';
 
 export type Crumb = { label: string; to?: string };
 
@@ -30,6 +31,7 @@ export function Layout() {
 
 export function Header({ crumbs = [] }: { crumbs?: Crumb[] }) {
   const { me } = useSession();
+  useTitle(crumbs.map((c) => c.label).reverse());
   const signOut = async () => {
     await post('/api/auth/logout');
     location.assign('/login');

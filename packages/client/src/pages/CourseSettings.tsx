@@ -120,7 +120,7 @@ export function CourseSettings() {
         <ErrorText error={error} />
         <div className="row">
           <button className="button">Save</button>
-          {saved && <span className="muted">Saved.</span>}
+          <span className="muted" role="status">{saved ? 'Saved.' : ''}</span>
         </div>
       </form>
     </Page>

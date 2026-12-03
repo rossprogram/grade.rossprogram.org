@@ -1,3 +1,4 @@
+import { useTitle } from '../ui/title.ts';
 import { marked } from 'marked';
 import { Link } from 'react-router';
 import privacy from '../legal/privacy.md?raw';
@@ -9,6 +10,7 @@ const DOCS = { privacy, terms } as const;
 /** The privacy policy and terms, readable without signing in. Source: src/legal/*.md. */
 export function Legal({ doc }: { doc: keyof typeof DOCS }) {
   const html = marked.parse(DOCS[doc], { async: false });
+  useTitle([doc === 'privacy' ? 'Privacy policy' : 'Terms of use']);
   return (
     <>
       <header className="site-header">

@@ -1,3 +1,4 @@
+import { useTitle } from '../ui/title.ts';
 import { useState, type SubmitEvent } from 'react';
 import { useSearchParams } from 'react-router';
 import { post } from '../api.ts';
@@ -12,6 +13,7 @@ export function Login() {
   const [step, setStep] = useState<'email' | 'code'>('email');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error | null>(null);
+  useTitle(['Sign in']);
 
   const run = (fn: () => Promise<void>) => async (e: SubmitEvent) => {
     e.preventDefault();

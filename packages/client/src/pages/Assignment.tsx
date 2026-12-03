@@ -236,7 +236,7 @@ function SubmitBox(props: { assignmentId: string; again: boolean; maxBytes: numb
       ) : (
         <progress value={progress} max={1} aria-label="Upload progress" />
       )}
-      {done && <p className="small">Received {done}.</p>}
+      <p className="small" role="status">{done ? `Received ${done}.` : ''}</p>
       <ErrorText error={error} />
     </section>
   );

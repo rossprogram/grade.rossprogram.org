@@ -1,3 +1,4 @@
+import { useTitle } from '../ui/title.ts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import * as Y from 'yjs';
@@ -58,6 +59,7 @@ export function Grading() {
   const readOnly = useReadOnly();
   const q = useApi<GradingInfo>(`/api/submissions/${submissionId}/grading`);
   const info = q.data;
+  useTitle(info ? [info.student.name || info.student.email, info.assignment.title] : ['Grading']);
   const roster = useApi<RosterEntry[]>(info ? `/api/courses/${info.assignment.courseId}/roster` : null);
   const names = useMemo(() => new Map((roster.data ?? []).map((p) => [p.personId, p.name || p.email])), [roster.data]);
   const macros = useMemo(() => macrosFromPreamble(info?.assignment.macroPreamble ?? ''), [info?.assignment.macroPreamble]);
@@ -268,14 +270,14 @@ export function Grading() {
   return (
     <div className="grading">
       <header className="grading-header">
-        <div className="crumbs">
+        <nav className="crumbs" aria-label="Breadcrumbs">
           <SiteName compact />
-          <span className="sep">/</span>
+          <span className="sep" aria-hidden="true">/</span>
           <Link to={`/c/${info.assignment.courseId}`}>{info.assignment.courseTitle}</Link>
-          <span className="sep">/</span>
+          <span className="sep" aria-hidden="true">/</span>
           <Link to={`/a/${info.assignment.id}`}>{info.assignment.title}</Link>
           <span className="muted small">due {day(info.assignment.dueAt)}</span>
-        </div>
+        </nav>
         <div className="student-nav">
           <button className="icon-btn" aria-label="Previous student" disabled={!prev} onClick={() => prev && go(prev.submissionId)}>
             ←
@@ -646,7 +648,7 @@ function ReadOnlyNote({ text }: { text: Y.Text; macros: Macros }) {
 function ReturnButton({ info, name, disabled, onDone }: { info: GradingInfo; name: string; disabled: boolean; onDone(): void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error | null>(null);
-  if (info.layer.returnedAt) return <span className="returned-tag">Returned</span>;
+  if (info.layer.returnedAt) return <span className="returned-tag" role="status">Returned</span>;
   return (
     <>
       <button

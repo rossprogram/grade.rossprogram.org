@@ -291,3 +291,13 @@ button.link {
 .page-wrap {
   padding-left: 44px;
 }
+
+/* A focus ring that shows on light and dark backgrounds alike (WCAG 2.4.7, 2.4.13). */
+:focus-visible {
+  outline: 2px solid Highlight;
+  outline: 2px solid -webkit-focus-ring-color;
+  outline-offset: 2px;
+}
+.desk:focus-visible {
+  outline-offset: -3px;
+}
