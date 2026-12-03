@@ -1,3 +1,4 @@
+import { feedbackReadyEmail } from '../emails.ts';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { reviewsOf } from '@grade/shared';
@@ -54,24 +55,20 @@ export function makeReturn({ db, layers, jobs, config }: Pick<Deps, 'db' | 'laye
       const reviews = reviewsOf(doc);
       for (const p of problems) if (!reviews.has(p.id)) reviews.set(p.id, { by, at: Date.now() });
     });
-    const r = await one<{ returned_at: Date; first: boolean; email: string; title: string; assignment_id: string }>(
+    const r = await one<{ returned_at: Date; first: boolean; email: string; title: string; course: string; assignment_id: string }>(
       db,
       `with prev as (select returned_at from feedback_layer where id = $1)
        update feedback_layer l set returned_at = coalesce(l.returned_at, now()), returned_by = coalesce(l.returned_by, $2)
-         from submission s, person p, assignment a, prev
-        where l.id = $1 and s.id = l.submission_id and p.id = s.student_id and a.id = s.assignment_id
-        returning l.returned_at, prev.returned_at is null as first, p.email, a.title, a.id as assignment_id`,
+         from submission s, person p, assignment a, course c, prev
+        where l.id = $1 and s.id = l.submission_id and p.id = s.student_id and a.id = s.assignment_id and c.id = a.course_id
+        returning l.returned_at, prev.returned_at is null as first, p.email, a.title, c.title as course, a.id as assignment_id`,
       [layerId, by],
     );
     // Later edits to a returned layer show live and send no email (§4.4).
     if (r!.first) {
       await jobs.send(
         'send-email',
-        {
-          to: r!.email,
-          subject: `Feedback on ${r!.title}`,
-          text: `Course staff have returned feedback on ${r!.title}.\n\nRead it here:\n${config.publicUrl}/a/${r!.assignment_id}\n`,
-        },
+        feedbackReadyEmail({ publicUrl: config.publicUrl, help: config.mail.help }, r!.email, { id: r!.assignment_id, title: r!.title, course: r!.course }),
         { key: `return:${layerId}` },
       );
     }

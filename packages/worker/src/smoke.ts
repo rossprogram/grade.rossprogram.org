@@ -10,6 +10,7 @@ import { readdir } from 'node:fs/promises';
 import { DeleteObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { loadConfig } from '@grade/server/config.ts';
 import { createPool, many } from '@grade/server/db.ts';
+import { signInCodeEmail } from '@grade/server/emails.ts';
 import { createMailer } from '@grade/server/mail.ts';
 import { S3Storage } from '@grade/server/storage.ts';
 import { countPages } from './processSubmission.ts';
@@ -75,12 +76,10 @@ await check('TeX: compile through Lambda', async () => {
 });
 
 await check('email: SES accepts mail from the configured sender', async () => {
-  await createMailer(config.mail).send({
-    to: 'success@simulator.amazonses.com',
-    subject: 'grade.rossprogram.org smoke test',
-    text: 'Sent by the deploy smoke test to the SES mailbox simulator.',
-  });
-  return `from ${config.mail.from}`;
+  // A real template (text and HTML parts), to SES's simulator, which delivers to no one.
+  const e = signInCodeEmail({ publicUrl: config.publicUrl, help: config.mail.help }, 'success@simulator.amazonses.com', '000000');
+  await createMailer(config.mail).send({ ...e, subject: `Smoke test: ${e.subject}` });
+  return `from ${config.mail.from}, text and HTML`;
 });
 
 await db.end();

@@ -1,7 +1,8 @@
 import { SESv2Client, SendEmailCommand } from '@aws-sdk/client-sesv2';
 import type { Config } from './config.ts';
 
-export type Email = { to: string; subject: string; text: string };
+/** `html`, when given, is a complete document with its own footer (emailTemplate.ts). */
+export type Email = { to: string; subject: string; text: string; html?: string };
 
 export interface Mailer {
   send(email: Email): Promise<void>;
@@ -9,6 +10,7 @@ export interface Mailer {
 
 /** Every email comes from a no-reply address, so each says where to write instead. */
 export function withFooter(email: Email, help: string): Email {
+  if (email.html) return email; // composed emails carry their own footer
   return { ...email, text: `${email.text.trimEnd()}\n\n--\nReplies to this address are not read. For help, write to ${help}.\n` };
 }
 
@@ -36,7 +38,10 @@ export class SesMailer implements Mailer {
         Content: {
           Simple: {
             Subject: { Data: email.subject, Charset: 'UTF-8' },
-            Body: { Text: { Data: email.text, Charset: 'UTF-8' } },
+            Body: {
+              Text: { Data: email.text, Charset: 'UTF-8' },
+              ...(email.html ? { Html: { Data: email.html, Charset: 'UTF-8' } } : {}),
+            },
           },
         },
       }),

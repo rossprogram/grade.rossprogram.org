@@ -4,7 +4,7 @@ import type { Config } from '@grade/server/config.ts';
 import type { Pool } from '@grade/server/db.ts';
 import { BossJobs, type JobPayloads } from '@grade/server/jobs.ts';
 import type { Mailer } from '@grade/server/mail.ts';
-import { sendMessageDigest } from '@grade/server/notify.ts';
+import { sendMessageDigest, type DigestConfig } from '@grade/server/notify.ts';
 import { purgeExpired } from '@grade/server/retention.ts';
 import type { Storage } from '@grade/server/storage.ts';
 import type { ProblemModel } from './ai/model.ts';
@@ -24,7 +24,7 @@ export type WorkerDeps = {
   mailer: Mailer;
   tex: TexCompiler | null;
   model: ProblemModel | null;
-  config: Pick<Config, 'publicUrl'>;
+  config: DigestConfig;
   log?: (line: string) => void;
 };
 

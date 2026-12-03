@@ -11,7 +11,8 @@
     "migrate": "node src/migrate.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "cli": "node src/cli.ts"
+    "cli": "node src/cli.ts",
+    "email:preview": "node scripts/email-preview.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

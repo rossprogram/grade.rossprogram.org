@@ -1,3 +1,4 @@
+import { signInCodeEmail } from '../emails.ts';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { authOf } from '../access.ts';
@@ -64,13 +65,7 @@ export function authRoutes({ db, config, mailer, layers }: Deps) {
         });
         // (new) Sent inline rather than queued, so the plaintext code is never stored in the job table.
         if (issued) {
-          await mailer.send({
-            to: email,
-            subject: `Your sign-in code: ${code}`,
-            text:
-              `Your code for ${config.publicUrl.replace(/^https?:\/\//, '')} is\n\n    ${code}\n\n` +
-              `It works once, for the next 10 minutes. If you didn't ask for it, you can ignore this email.\n`,
-          });
+          await mailer.send(signInCodeEmail({ publicUrl: config.publicUrl, help: config.mail.help }, email, code));
         }
       }
       return { ok: true };

@@ -23,7 +23,7 @@ beforeEach(async () => {
 
 const say = (c: Client, body: string, student?: string) => c.post(`/api/assignments/${ids.assignmentId}/thread/messages`, { body, student });
 const digestsFor = (personId: string) => ctx.jobs.sent.filter((j) => j.name === 'message-digest' && (j.data as { personId: string }).personId === personId);
-const digest = (personId: string) => sendMessageDigest({ db: ctx.db, mailer: ctx.mailer, jobs: ctx.jobs, config: { publicUrl: 'https://grade.test' } }, personId);
+const digest = (personId: string) => sendMessageDigest({ db: ctx.db, mailer: ctx.mailer, jobs: ctx.jobs, config: { publicUrl: 'https://grade.test', mail: { help: 'ross@rossprogram.org' } } }, personId);
 const lastEmailAt = async (personId: string) =>
   (await one<{ message_email_at: Date | null }>(ctx.db, 'select message_email_at from person where id = $1', [personId]))!.message_email_at;
 /** Let a day pass: shift every timestamp the digest compares back together. */
@@ -78,7 +78,7 @@ describe('the daily digest', () => {
     expect(await digest(ids.ada)).toBe('sent (1)');
     const [mail] = ctx.mailer.sent;
     expect(mail!.to).toBe('ada@x.test');
-    expect(mail!.text).toContain('Number Theory · Set 1: 1 new');
+    expect(mail!.text).toContain('* Number Theory · Set 1 (1 new message)');
     expect(mail!.text).toContain(`https://grade.test/a/${ids.assignmentId}`);
     expect(mail!.text).not.toContain('Yes.');
     expect(await lastEmailAt(ids.ada)).not.toBeNull();

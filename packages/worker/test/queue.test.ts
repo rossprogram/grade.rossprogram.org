@@ -79,7 +79,7 @@ describe('message emails through the queue', () => {
 
   it('the worker sends each person one email, and holds a later message until tomorrow', { timeout: 30_000 }, async () => {
     await startWorker(
-      { db: ctx.db, boss, storage: ctx.storage, mailer: ctx.mailer, tex, model, config: { publicUrl: 'https://grade.test' }, log: () => {} },
+      { db: ctx.db, boss, storage: ctx.storage, mailer: ctx.mailer, tex, model, config: { publicUrl: 'https://grade.test', mail: { help: 'ross@rossprogram.org' } }, log: () => {} },
       { pollingIntervalSeconds: 0.5 },
     );
     await until('digest emails', async () => ctx.mailer.sent.filter((m) => /new message/.test(m.subject)).length >= 2);

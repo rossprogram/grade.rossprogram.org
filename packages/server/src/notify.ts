@@ -1,6 +1,7 @@
 import type { Config } from './config.ts';
 import { many, one, type Pool, type Queryable } from './db.ts';
 import type { Jobs } from './jobs.ts';
+import { messageDigestEmail } from './emails.ts';
 import type { Mailer } from './mail.ts';
 
 // Email about new chat messages: an option per person (on by default), and
@@ -58,6 +59,9 @@ function nextAllowed(last: Date | null): Date | undefined {
   return at > new Date() ? at : undefined;
 }
 
+/** What the digest needs from the config (tests pass just this). */
+export type DigestConfig = Pick<Config, 'publicUrl'> & { mail: Pick<Config['mail'], 'help'> };
+
 type Unread = { assignment_id: string; title: string; course: string; n: number };
 
 /**
@@ -87,7 +91,7 @@ async function unreadFor(db: Queryable, personId: string, since: Date | null): P
 
 /** The `message-digest` job. Returns what it did, for the worker's log. */
 export async function sendMessageDigest(
-  deps: { db: Pool; mailer: Mailer; jobs: Jobs; config: Pick<Config, 'publicUrl'> },
+  deps: { db: Pool; mailer: Mailer; jobs: Jobs; config: DigestConfig },
   personId: string,
 ): Promise<string> {
   const { db, mailer, jobs, config } = deps;
@@ -116,13 +120,12 @@ export async function sendMessageDigest(
   );
   if (!claimed) return 'already sent today';
   const total = unread.reduce((n, u) => n + u.n, 0);
-  await mailer.send({
-    to: p.email,
-    subject: total === 1 ? 'A new message on grade.rossprogram.org' : `${total} new messages on grade.rossprogram.org`,
-    text:
-      `You have new messages:\n\n` +
-      unread.map((u) => `  ${u.course} · ${u.title}: ${u.n} new\n  ${config.publicUrl}/a/${u.assignment_id}`).join('\n\n') +
-      `\n\nYou get at most one of these emails a day. To stop them, turn off message emails on your account page:\n${config.publicUrl}/account\n`,
-  });
+  await mailer.send(
+    messageDigestEmail(
+      { publicUrl: config.publicUrl, help: config.mail.help },
+      p.email,
+      unread.map((u) => ({ assignmentId: u.assignment_id, title: u.title, course: u.course, n: u.n })),
+    ),
+  );
   return `sent (${total})`;
 }

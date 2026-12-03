@@ -3,7 +3,7 @@ import { PgBoss } from 'pg-boss';
 /** Queue names and payloads shared by the web process and the worker (§5.2). */
 export type JobPayloads = {
   'process-submission': { submissionId: string };
-  'send-email': { to: string; subject: string; text: string };
+  'send-email': { to: string; subject: string; text: string; html?: string };
   'extract-problems': { assignmentId: string };
   'split-problems': { submissionId: string };
   'message-digest': { personId: string };
