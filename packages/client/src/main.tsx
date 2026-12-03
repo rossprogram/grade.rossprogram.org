@@ -17,6 +17,7 @@ import './site.css';
 
 // pdf.js and the ink code load only on pages that need them.
 const Spike = lazy(() => import('./Spike.tsx'));
+const Grading = lazy(() => import('./grading/Grading.tsx').then((m) => ({ default: m.Grading })));
 
 const router = createBrowserRouter([
   { path: '/login', element: <Login /> },
@@ -41,6 +42,14 @@ const router = createBrowserRouter([
       { path: '/c/:courseId/roster', element: <Roster /> },
       { path: '/c/:courseId/new', element: <NewAssignment /> },
       { path: '/a/:assignmentId', element: <Assignment /> },
+      {
+        path: '/grade/:submissionId',
+        element: (
+          <Suspense>
+            <Grading />
+          </Suspense>
+        ),
+      },
       { path: '*', element: <p className="page">Not found.</p> },
     ],
   },

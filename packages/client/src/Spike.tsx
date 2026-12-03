@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
-import { INK_RGB, PEN_COLORS, type PenColor } from '@grade/shared';
-import type { InkSettings, Size, Tool } from './ink/input.ts';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import type { InkSettings } from './ink/input.ts';
+import { PenToolbar, usePenShortcuts } from './ink/Toolbar.tsx';
 import { InkStore } from './ink/store.ts';
 import { openLocalLayer, spikeAuthor } from './layerDoc.ts';
 import { loadPdf, type LoadedPdf } from './pdf.ts';
@@ -82,68 +82,24 @@ export default function Spike() {
     };
   }, [open]);
 
-  const setTool = (tool: Tool) => setSettings((s) => ({ ...s, tool }));
-  const setColor = (color: PenColor) => setSettings((s) => ({ ...s, color, tool: s.tool === 'eraser' ? 'pen' : s.tool }));
-  const setSize = (size: Size) => setSettings((s) => ({ ...s, size }));
   const zoomBy = (k: number) => setZoom(Math.min(6, Math.max(0.25, scale * k)));
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!store) return;
-      const mod = e.metaKey || e.ctrlKey;
-      if (mod && e.key.toLowerCase() === 'z') {
-        e.preventDefault();
-        if (e.shiftKey) store.undo.redo();
-        else store.undo.undo();
-      } else if (!mod && e.key === 'p') setTool('pen');
-      else if (!mod && e.key === 'h') setTool('highlighter');
-      else if (!mod && e.key === 'e') setTool('eraser');
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [store]);
+  usePenShortcuts(store, setSettings);
 
   const toolbar = (
-    <nav className={`toolbar ${side}`} aria-label="Pen tools">
-      <Btn label="Pen (P)" active={settings.tool === 'pen'} onClick={() => setTool('pen')}>
-        <PenIcon />
-      </Btn>
-      <Btn label="Highlighter (H)" active={settings.tool === 'highlighter'} onClick={() => setTool('highlighter')}>
-        <HighlighterIcon />
-      </Btn>
-      <Btn label="Stroke eraser (E)" active={settings.tool === 'eraser'} onClick={() => setTool('eraser')}>
-        <EraserIcon />
-      </Btn>
-      <hr />
-      {PEN_COLORS.map((c) => (
-        <Btn key={c} label={c} active={settings.color === c} onClick={() => setColor(c)}>
-          <span className="swatch" style={{ background: INK_RGB[c] }} />
-        </Btn>
-      ))}
-      <hr />
-      {([0, 1, 2] as const).map((sz) => (
-        <Btn key={sz} label={['Fine', 'Medium', 'Broad'][sz]!} active={settings.size === sz} onClick={() => setSize(sz)}>
-          <span className="dot" style={{ width: 3 + sz * 4, height: 3 + sz * 4 }} />
-        </Btn>
-      ))}
-      <hr />
-      <Btn label="Undo" disabled={!store?.undo.canUndo()} onClick={() => store?.undo.undo()}>
-        <UndoIcon />
-      </Btn>
-      <Btn label="Redo" disabled={!store?.undo.canRedo()} onClick={() => store?.undo.redo()}>
-        <UndoIcon flip />
-      </Btn>
-      <hr />
-      <Btn label="Zoom in" onClick={() => zoomBy(ZOOM_STEP)}>+</Btn>
-      <Btn label="Fit width" active={zoom === 'fit'} onClick={() => setZoom('fit')}>
-        <span className="text-btn">fit</span>
-      </Btn>
-      <Btn label="Zoom out" onClick={() => zoomBy(1 / ZOOM_STEP)}>−</Btn>
-      <div className="spacer" />
-      <Btn label="Move toolbar to the other side" onClick={() => setSide((s) => (s === 'left' ? 'right' : 'left'))}>
-        ⇆
-      </Btn>
-    </nav>
+    <PenToolbar
+      settings={settings}
+      setSettings={setSettings}
+      store={store}
+      side={side}
+      onFlip={() => setSide((s) => (s === 'left' ? 'right' : 'left'))}
+      zoom={{
+        zoomIn: () => zoomBy(ZOOM_STEP),
+        zoomOut: () => zoomBy(1 / ZOOM_STEP),
+        fit: () => setZoom('fit'),
+        isFit: zoom === 'fit',
+      }}
+    />
   );
 
   return (
@@ -210,51 +166,3 @@ export default function Spike() {
     </div>
   );
 }
-
-function Btn(props: {
-  label: string;
-  active?: boolean;
-  disabled?: boolean;
-  onClick: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      className={`tool${props.active ? ' active' : ''}`}
-      title={props.label}
-      aria-label={props.label}
-      aria-pressed={props.active}
-      disabled={props.disabled}
-      onClick={props.onClick}
-    >
-      {props.children}
-    </button>
-  );
-}
-
-const svg = { width: 22, height: 22, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6 };
-
-const PenIcon = () => (
-  <svg {...svg}>
-    <path d="M4 20l1-5L16 4l4 4L9 19l-5 1z" />
-    <path d="M14 6l4 4" />
-  </svg>
-);
-const HighlighterIcon = () => (
-  <svg {...svg}>
-    <path d="M9 15l-3 3v2h5l2-2" />
-    <path d="M9 15l8-11 4 4-11 8z" />
-  </svg>
-);
-const EraserIcon = () => (
-  <svg {...svg}>
-    <path d="M8 20h12" />
-    <path d="M4 15L14 5l5 5-9 9H8l-4-4z" />
-  </svg>
-);
-const UndoIcon = ({ flip }: { flip?: boolean }) => (
-  <svg {...svg} style={flip ? { transform: 'scaleX(-1)' } : undefined}>
-    <path d="M9 8H5V4" />
-    <path d="M5 8a8 8 0 1 1 1.5 9" />
-  </svg>
-);

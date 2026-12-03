@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent, type SubmitEvent } from 'react';
-import { useParams } from 'react-router';
-import { isStaffRole, patch, useApi, type AssignmentDetail, type Submission } from '../api.ts';
+import { Link, useParams } from 'react-router';
+import { isStaffRole, patch, post, useApi, type AssignmentDetail, type Submission } from '../api.ts';
 import { bytes, day, dayTime, plural, short, toLocalInput } from '../format.ts';
 import { kindOf, submitFile, uploadProblemSet } from '../upload.ts';
 import { ErrorText, Page } from '../ui/Layout.tsx';
@@ -223,6 +223,21 @@ function StaffView({ d, reload }: { d: AssignmentDetail; reload: () => void }) {
   const readOnly = useReadOnly();
   const instructor = (d.superuser || d.role === 'instructor') && !readOnly;
   const [editing, setEditing] = useState(false);
+  const drafted = students.filter((s) => s.latest?.layer?.state === 'drafted').length;
+  const [returning, setReturning] = useState(false);
+  const [returnError, setReturnError] = useState<Error | null>(null);
+  const returnAll = async () => {
+    setReturning(true);
+    setReturnError(null);
+    try {
+      await post(`/api/assignments/${a.id}/return-all`);
+      reload();
+    } catch (err) {
+      setReturnError(err as Error);
+    } finally {
+      setReturning(false);
+    }
+  };
 
   return (
     <>
@@ -244,7 +259,12 @@ function StaffView({ d, reload }: { d: AssignmentDetail; reload: () => void }) {
       </section>
 
       <div className="row toolbar-row">
-        <a className="button" href={`/api/assignments/${a.id}/export.zip`}>
+        {!readOnly && drafted > 0 && (
+          <button className="button accent" disabled={returning} onClick={returnAll}>
+            Return all drafts ({drafted})
+          </button>
+        )}
+        <a className="button secondary" href={`/api/assignments/${a.id}/export.zip`}>
           Download all (zip)
         </a>
         {instructor && (
@@ -253,6 +273,7 @@ function StaffView({ d, reload }: { d: AssignmentDetail; reload: () => void }) {
           </button>
         )}
       </div>
+      <ErrorText error={returnError} />
       {editing && (
         <EditAssignment
           d={d}
@@ -276,6 +297,7 @@ function StaffView({ d, reload }: { d: AssignmentDetail; reload: () => void }) {
               <th scope="col" className="num">
                 Pages
               </th>
+              <th scope="col">Feedback</th>
               <th scope="col">Files</th>
             </tr>
           </thead>
@@ -301,6 +323,7 @@ function StaffView({ d, reload }: { d: AssignmentDetail; reload: () => void }) {
                 </td>
                 <td className="num">{s.latest ? s.latest.version : ''}</td>
                 <td className="num">{s.latest?.pageCount ?? ''}</td>
+                <td>{s.latest && <LayerCell s={s.latest} />}</td>
                 <td>{s.latest && <FileLinks s={s.latest} />}</td>
               </tr>
             ))}
@@ -309,6 +332,24 @@ function StaffView({ d, reload }: { d: AssignmentDetail; reload: () => void }) {
         {students.length === 0 && <p className="muted pad">No students on the roster yet.</p>}
       </section>
     </>
+  );
+}
+
+const STATE_LABEL = { submitted: 'Not started', drafted: 'Draft', returned: 'Returned' } as const;
+
+function LayerCell({ s }: { s: Submission }) {
+  const state = s.layer?.state ?? 'submitted';
+  return (
+    <div className="stack tight">
+      <span>
+        <Link to={`/grade/${s.id}`} className="strong">
+          {state === 'submitted' ? 'Grade' : state === 'drafted' ? 'Continue' : 'Open'}
+        </Link>{' '}
+        <span className={`state-tag ${state}`}>{STATE_LABEL[state]}</span>
+      </span>
+      {s.layer?.claimedBy && <span className="small muted">{s.layer.claimedBy}</span>}
+      {s.layer?.stuck && <span className="small stuck-text">Stuck: {s.layer.stuck}</span>}
+    </div>
   );
 }
 

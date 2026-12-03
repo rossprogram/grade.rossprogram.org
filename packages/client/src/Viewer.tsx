@@ -8,26 +8,65 @@ import type { LoadedPdf, PageSize, PDFDocumentProxy } from './pdf.ts';
 
 const GUTTER = 24; // CSS px of desk around pages
 
+/** A pinned note's marker on a page, in PDF points. */
+export type PinView = { id: string; label: string; page: number; x: number; y: number; selected?: boolean };
+
+export type ViewerControl = { scrollToPage(page: number, y?: number): void };
+
 type Props = {
   pdf: LoadedPdf;
   store: InkStore;
   scale: number;
   settings: InkSettings;
   onFitScale: (scale: number) => void;
-  statsRef: RefObject<HTMLElement | null>;
+  statsRef?: RefObject<HTMLElement | null>;
+  /** Students viewing returned work: no ink input at all. */
+  readOnly?: boolean;
+  pins?: PinView[];
+  /** The pin tool was used at a point (PDF points). */
+  onPinAt?: (page: number, x: number, y: number) => void;
+  onPinClick?: (id: string) => void;
+  controlRef?: RefObject<ViewerControl | null>;
 };
 
-export function Viewer({ pdf, store, scale, settings, onFitScale, statsRef }: Props) {
+export function Viewer({ pdf, store, scale, settings, onFitScale, statsRef, readOnly, pins, onPinAt, onPinClick, controlRef }: Props) {
   const deskRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<InkInput | null>(null);
   const [near, setNear] = useState<ReadonlySet<number>>(() => new Set());
 
   // The pen path lives outside React.
   useEffect(() => {
-    const input = new InkInput(deskRef.current!, store, new LatencyStats(() => statsRef.current));
+    if (readOnly) return;
+    const input = new InkInput(deskRef.current!, store, new LatencyStats(() => statsRef?.current ?? null));
     inputRef.current = input;
-    return () => input.destroy();
-  }, [store, statsRef]);
+    return () => {
+      input.destroy();
+      inputRef.current = null;
+    };
+  }, [store, statsRef, readOnly]);
+
+  useEffect(() => {
+    if (!controlRef) return;
+    controlRef.current = {
+      scrollToPage(page, y = 0) {
+        const desk = deskRef.current;
+        const el = desk?.querySelector<HTMLElement>(`[data-page="${page}"]`);
+        if (!desk || !el) return;
+        const top = el.getBoundingClientRect().top - desk.getBoundingClientRect().top + desk.scrollTop;
+        desk.scrollTo({ top: top + y * Number(el.dataset.scale) - desk.clientHeight / 3, behavior: 'smooth' });
+      },
+    };
+  }, [controlRef]);
+
+  // The pin tool: a tap (pen, mouse or finger) on a page places a pin.
+  const onDeskClick = (e: React.MouseEvent) => {
+    if (settings.tool !== 'pin' || !onPinAt || readOnly) return;
+    const el = (e.target as Element).closest<HTMLElement>('[data-page]');
+    if (!el || (e.target as Element).closest('.pin')) return;
+    const r = el.getBoundingClientRect();
+    const k = Number(el.dataset.scale);
+    onPinAt(Number(el.dataset.page), (e.clientX - r.left) / k, (e.clientY - r.top) / k);
+  };
 
   useEffect(() => {
     if (inputRef.current) inputRef.current.settings = settings;
@@ -77,9 +116,19 @@ export function Viewer({ pdf, store, scale, settings, onFitScale, statsRef }: Pr
   }, [pdf]);
 
   return (
-    <div className="desk" ref={deskRef}>
+    <div className={`desk${settings.tool === 'pin' && !readOnly ? ' pinning' : ''}`} ref={deskRef} onClick={onDeskClick}>
       {pdf.sizes.map((size, i) => (
-        <PageView key={i} doc={pdf.doc} index={i} size={size} scale={scale} near={near.has(i)} store={store} />
+        <PageView
+          key={i}
+          doc={pdf.doc}
+          index={i}
+          size={size}
+          scale={scale}
+          near={near.has(i)}
+          store={store}
+          pins={pins?.filter((p) => p.page === i)}
+          onPinClick={onPinClick}
+        />
       ))}
     </div>
   );
@@ -92,9 +141,11 @@ type PageProps = {
   scale: number;
   near: boolean;
   store: InkStore;
+  pins?: PinView[];
+  onPinClick?: (id: string) => void;
 };
 
-const PageView = memo(function PageView({ doc, index, size, scale, near, store }: PageProps) {
+const PageView = memo(function PageView({ doc, index, size, scale, near, store, pins, onPinClick }: PageProps) {
   const pdfCanvas = useRef<HTMLCanvasElement>(null);
   const inkCanvas = useRef<HTMLCanvasElement>(null);
   const w = Math.round(size.width * scale);
@@ -133,6 +184,20 @@ const PageView = memo(function PageView({ doc, index, size, scale, near, store }
       <div className="pdf-page" data-page={index} data-scale={pageScale} style={{ width: w, height: h }}>
         <canvas ref={pdfCanvas} className="pdf-canvas" />
         <canvas ref={inkCanvas} className="ink-canvas" />
+        {pins?.map((p) => (
+          <button
+            key={p.id}
+            className={`pin${p.selected ? ' selected' : ''}`}
+            style={{ left: p.x * pageScale, top: p.y * pageScale }}
+            aria-label={`Pinned note ${p.label}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onPinClick?.(p.id);
+            }}
+          >
+            {p.label}
+          </button>
+        ))}
       </div>
       <div className="page-number">{index + 1}</div>
     </div>

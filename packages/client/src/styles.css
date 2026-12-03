@@ -219,3 +219,32 @@ button.link {
   left: auto;
   right: 12px;
 }
+
+/* Pins: a small purple square on the page; the note itself sits in the side panel. */
+.pin {
+  position: absolute;
+  z-index: 3;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  padding: 0;
+  border: 0;
+  background: var(--accent);
+  color: #fff;
+  font: 600 12px/22px var(--font);
+  text-align: center;
+  cursor: pointer;
+}
+.pin.selected {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.pin::after {
+  /* a 44px touch target around the 22px mark */
+  content: '';
+  position: absolute;
+  inset: -11px;
+}
+.desk.pinning .pdf-page {
+  cursor: crosshair;
+}

@@ -1,0 +1,543 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
+import * as Y from 'yjs';
+import { addNote, notesOf, readNote, reviewsOf, type Anchor, type NoteView } from '@grade/shared';
+import { post, useApi, type Problem, type RosterEntry } from '../api.ts';
+import { day, dayTime } from '../format.ts';
+import type { InkSettings } from '../ink/input.ts';
+import { InkStore, newId } from '../ink/store.ts';
+import { PenToolbar, usePenShortcuts } from '../ink/Toolbar.tsx';
+import { loadPdf, type LoadedPdf } from '../pdf.ts';
+import { macrosFromPreamble, type Macros } from '../tex.ts';
+import { ErrorText } from '../ui/Layout.tsx';
+import { useReadOnly } from '../ui/session.tsx';
+import { Viewer, type PinView, type ViewerControl } from '../Viewer.tsx';
+import { NoteEditor } from './NoteEditor.tsx';
+import { useLayer, usePresence, useYChange, type LayerConnection } from './useLayer.ts';
+
+type GradingInfo = {
+  id: string;
+  version: number;
+  versionCount: number;
+  pageCount: number | null;
+  processingState: 'pending' | 'ready' | 'failed';
+  sourceKind: 'pdf' | 'tex';
+  submittedAt: string;
+  late: boolean;
+  assignmentId: string;
+  student: { id: string; name: string; email: string };
+  assignment: { id: string; title: string; dueAt: string; courseId: string; courseTitle: string; macroPreamble: string };
+  layer: {
+    id: string;
+    returnedAt: string | null;
+    lastEditAt: string | null;
+    claimedBy: { id: string; name: string } | null;
+    stuck: { reason: string; by: string; at: string } | null;
+  };
+  problems: Problem[];
+  queue: { submissionId: string; name: string; state: 'submitted' | 'drafted' | 'returned' }[];
+  me: { id: string; name: string };
+};
+
+const ZOOM_STEP = 1.25;
+const initials = (name: string) =>
+  name
+    .split(/[\s.@]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]!.toUpperCase())
+    .join('');
+
+/** The grading view (mock: "Grading view (staff)"). One submission, all its problems. */
+export function Grading() {
+  const { submissionId } = useParams() as { submissionId: string };
+  const navigate = useNavigate();
+  const readOnly = useReadOnly();
+  const q = useApi<GradingInfo>(`/api/submissions/${submissionId}/grading`);
+  const info = q.data;
+  const roster = useApi<RosterEntry[]>(info ? `/api/courses/${info.assignment.courseId}/roster` : null);
+  const names = useMemo(() => new Map((roster.data ?? []).map((p) => [p.personId, p.name || p.email])), [roster.data]);
+  const macros = useMemo(() => macrosFromPreamble(info?.assignment.macroPreamble ?? ''), [info?.assignment.macroPreamble]);
+
+  const [problemId, setProblemId] = useState<string | null>(null);
+  useEffect(() => {
+    if (info && problemId === null) setProblemId(info.problems[0]?.id ?? null);
+  }, [info, problemId]);
+
+  const presenceMe = useMemo(
+    () => (info ? { id: info.me.id, name: info.me.name, problem: problemId } : null),
+    [info?.me.id, info?.me.name, problemId],
+  );
+  const conn = useLayer(submissionId, presenceMe);
+  const others = usePresence(conn);
+  const store = useMemo(() => (conn && info ? new InkStore(conn.doc, info.me.id) : null), [conn?.doc, info?.me.id]);
+
+  // The PDF, straight from storage through a presigned redirect.
+  const [pdf, setPdf] = useState<LoadedPdf | null>(null);
+  const [pdfError, setPdfError] = useState<Error | null>(null);
+  const hasPdf = info && (info.sourceKind === 'pdf' || info.processingState === 'ready');
+  useEffect(() => {
+    if (!hasPdf) return;
+    let live = true;
+    setPdf(null);
+    fetch(`/api/submissions/${submissionId}/file?which=pdf`)
+      .then((r) => {
+        if (!r.ok) throw new Error(`Could not load the PDF (${r.status})`);
+        return r.arrayBuffer();
+      })
+      .then((b) => loadPdf(new Uint8Array(b), 'submission.pdf'))
+      .then((p) => live && setPdf(p), (e: Error) => live && setPdfError(e));
+    return () => {
+      live = false;
+    };
+  }, [submissionId, hasPdf]);
+
+  // Pen settings, toolbar side and zoom, as in the spike.
+  const [settings, setSettings] = useState<InkSettings>({ tool: 'pen', color: 'purple', size: 1, mouseDraws: true });
+  const [side, setSide] = useState<'left' | 'right'>('left');
+  const [zoom, setZoom] = useState<number | 'fit'>('fit');
+  const [fitScale, setFitScale] = useState(1);
+  const scale = zoom === 'fit' ? fitScale : zoom;
+  usePenShortcuts(store, setSettings, true);
+
+  // Notes and review marks, live from the document.
+  useYChange(conn ? notesOf(conn.doc) : null);
+  useYChange(conn ? reviewsOf(conn.doc) : null);
+  const notes: (NoteView & { text: Y.Text })[] = [];
+  conn &&
+    notesOf(conn.doc).forEach((m, id) => {
+      const n = readNote(id, m);
+      if (n) notes.push({ ...n, text: m.get('body') as Y.Text });
+    });
+  notes.sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+  const pinLetters = new Map(notes.filter((n) => n.anchor.kind === 'point').map((n, i) => [n.id, pinLetter(i)]));
+  const reviews = conn ? reviewsOf(conn.doc) : null;
+
+  const [selectedNote, setSelectedNote] = useState<string | null>(null);
+  const [focusNote, setFocusNote] = useState<string | null>(null);
+  const viewer = useRef<ViewerControl | null>(null);
+
+  const createNote = useCallback(
+    (anchor: Anchor) => {
+      if (!conn || !info) return;
+      const id = newId();
+      addNote(conn.doc, id, { author: info.me.id, anchor });
+      setSelectedNote(id);
+      setFocusNote(id);
+    },
+    [conn, info],
+  );
+
+  const onPinAt = useCallback(
+    (page: number, x: number, y: number) => {
+      createNote(problemId ? { kind: 'point', page, x, y, problemId } : { kind: 'point', page, x, y });
+      setSettings((s) => ({ ...s, tool: 'pen' }));
+    },
+    [createNote, problemId],
+  );
+
+  const onPinClick = useCallback(
+    (id: string) => {
+      const n = notes.find((x) => x.id === id);
+      if (n?.anchor.kind === 'point' && n.anchor.problemId) setProblemId(n.anchor.problemId);
+      setSelectedNote(id);
+    },
+    [notes],
+  );
+
+  const pins: PinView[] = notes.flatMap((n) =>
+    n.anchor.kind === 'point'
+      ? [{ id: n.id, label: pinLetters.get(n.id)!, page: n.anchor.page, x: n.anchor.x, y: n.anchor.y, selected: n.id === selectedNote }]
+      : [],
+  );
+
+  if (q.error && !info) return <p className="page-error">{q.error.message}</p>;
+  if (!info) return null;
+
+  const idx = info.queue.findIndex((x) => x.submissionId === submissionId);
+  const prev = idx > 0 ? info.queue[idx - 1] : undefined;
+  const next = idx >= 0 && idx < info.queue.length - 1 ? info.queue[idx + 1] : undefined;
+  const studentName = info.student.name || info.student.email;
+  const problem = info.problems.find((p) => p.id === problemId) ?? null;
+  const problemIndex = problem ? info.problems.indexOf(problem) : -1;
+
+  const hasFeedback = (pid: string) =>
+    notes.some((n) => n.body.trim() && ((n.anchor.kind === 'problem' && n.anchor.problemId === pid) || (n.anchor.kind === 'point' && n.anchor.problemId === pid)));
+
+  const markReviewedAndAdvance = () => {
+    if (!problem || !reviews) return;
+    reviews.set(problem.id, { by: info.me.id, at: Date.now() });
+    const nextProblem = info.problems[problemIndex + 1];
+    if (nextProblem) setProblemId(nextProblem.id);
+  };
+
+  const editable = !readOnly && conn?.status !== 'closed';
+
+  return (
+    <div className="grading">
+      <header className="grading-header">
+        <div className="crumbs">
+          <Link to={`/c/${info.assignment.courseId}`}>{info.assignment.courseTitle}</Link>
+          <span className="sep">/</span>
+          <Link to={`/a/${info.assignment.id}`}>{info.assignment.title}</Link>
+          <span className="muted small">due {day(info.assignment.dueAt)}</span>
+        </div>
+        <div className="student-nav">
+          <button className="icon-btn" aria-label="Previous student" disabled={!prev} onClick={() => prev && navigate(`/grade/${prev.submissionId}`)}>
+            ←
+          </button>
+          <div className="student-nav-label">
+            <div className="strong">{studentName}</div>
+            <div className="muted small tabular">
+              {idx + 1} of {info.queue.length} · version {info.version}
+              {info.versionCount > info.version && ` (v${info.versionCount} is newer)`} · {info.late ? 'late' : 'on time'}
+            </div>
+          </div>
+          <button className="icon-btn" aria-label="Next student" disabled={!next} onClick={() => next && navigate(`/grade/${next.submissionId}`)}>
+            →
+          </button>
+        </div>
+        <div className="row compact">
+          <div className="presence" aria-label={`Also here: ${others.map((o) => o.name).join(', ') || 'nobody'}`}>
+            <span className="avatar me">You</span>
+            {others.map((o) => (
+              <span key={o.id} className="avatar" title={o.name}>
+                {initials(o.name)}
+              </span>
+            ))}
+          </div>
+          <ReturnButton info={info} name={studentName.split(' ')[0]!} disabled={!editable} onDone={q.reload} />
+        </div>
+      </header>
+
+      {conn?.status === 'closed' && (
+        <div className="banner error" role="alert">
+          The server refused a change ({conn.closeReason}). Your other work is saved. <button className="link" onClick={() => location.reload()}>Reload</button>
+        </div>
+      )}
+      {conn?.status === 'offline' && <div className="banner">Reconnecting… your ink stays here and syncs when the connection returns.</div>}
+      {info.layer.returnedAt && (
+        <div className="banner">Returned {dayTime(info.layer.returnedAt)}. Changes now show to {studentName} as you make them.</div>
+      )}
+
+      <div className="grading-body">
+        <nav className="problem-rail" aria-label="Problems">
+          {info.problems.map((p) => {
+            const fb = hasFeedback(p.id);
+            const rev = reviews?.has(p.id);
+            const state = fb ? 'has feedback' : rev ? 'reviewed' : 'not reviewed';
+            return (
+              <button
+                key={p.id}
+                className={`square${fb ? ' feedback' : rev ? ' reviewed' : ''}${p.id === problemId ? ' current' : ''}`}
+                aria-label={`Problem ${p.label}, ${state}${p.id === problemId ? ', current' : ''}`}
+                aria-current={p.id === problemId}
+                onClick={() => setProblemId(p.id)}
+              >
+                {p.label}
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className={`grading-desk toolbar-${side}`}>
+          {editable && (
+            <PenToolbar
+              settings={settings}
+              setSettings={setSettings}
+              store={store}
+              side={side}
+              onFlip={() => setSide((s) => (s === 'left' ? 'right' : 'left'))}
+              pin
+              zoom={{
+                zoomIn: () => setZoom(Math.min(6, scale * ZOOM_STEP)),
+                zoomOut: () => setZoom(Math.max(0.25, scale / ZOOM_STEP)),
+                fit: () => setZoom('fit'),
+                isFit: zoom === 'fit',
+              }}
+            />
+          )}
+          {pdf && store ? (
+            <Viewer
+              pdf={pdf}
+              store={store}
+              scale={scale}
+              settings={settings}
+              onFitScale={setFitScale}
+              readOnly={!editable}
+              pins={pins}
+              onPinAt={onPinAt}
+              onPinClick={onPinClick}
+              controlRef={viewer}
+            />
+          ) : (
+            <div className="desk desk-message">
+              {pdfError ? (
+                <ErrorText error={pdfError} />
+              ) : !hasPdf ? (
+                <p>{info.processingState === 'failed' ? 'This file could not be processed.' : 'Waiting for the TeX source to compile. Notes work already.'}</p>
+              ) : (
+                <p className="muted">Loading pages…</p>
+              )}
+            </div>
+          )}
+        </div>
+
+        <aside className="note-panel" aria-label="Notes">
+          {problem ? (
+            <div className="panel-head">
+              <div>
+                <div className="label">Problem</div>
+                <div className="numeral">{problem.label}</div>
+              </div>
+              {editable &&
+                (reviews?.has(problem.id) ? (
+                  <div className="stack tight right">
+                    <span className="small muted">Reviewed{namesOf(reviews.get(problem.id) as { by: string }, names, info.me)}</span>
+                    {problemIndex < info.problems.length - 1 && (
+                      <button className="button secondary" onClick={() => setProblemId(info.problems[problemIndex + 1]!.id)}>
+                        Next problem →
+                      </button>
+                    )}
+                    <button className="link small" onClick={() => reviews.delete(problem.id)}>
+                      Unmark
+                    </button>
+                  </div>
+                ) : (
+                  <button className="button secondary" onClick={markReviewedAndAdvance}>
+                    Mark reviewed →
+                  </button>
+                ))}
+            </div>
+          ) : (
+            <div className="panel-head">
+              <div className="numeral small-numeral">Notes</div>
+            </div>
+          )}
+
+          {problem && (
+            <NoteSection
+              title={`Problem ${problem.label}`}
+              notes={notes.filter((n) => (n.anchor.kind === 'problem' || n.anchor.kind === 'point') && n.anchor.problemId === problem.id)}
+              {...{ conn, names, macros, pinLetters, selectedNote, focusNote, editable, me: info.me }}
+              onSelect={(n) => {
+                setSelectedNote(n.id);
+                if (n.anchor.kind === 'point') viewer.current?.scrollToPage(n.anchor.page, n.anchor.y);
+              }}
+              onAdd={() => createNote({ kind: 'problem', problemId: problem.id })}
+              addLabel={`Note on problem ${problem.label}`}
+            />
+          )}
+          <NoteSection
+            title="Whole submission"
+            notes={notes.filter((n) => n.anchor.kind === 'submission' || (n.anchor.kind === 'point' && !n.anchor.problemId))}
+            {...{ conn, names, macros, pinLetters, selectedNote, focusNote, editable, me: info.me }}
+            onSelect={(n) => {
+              setSelectedNote(n.id);
+              if (n.anchor.kind === 'point') viewer.current?.scrollToPage(n.anchor.page, n.anchor.y);
+            }}
+            onAdd={() => createNote({ kind: 'submission' })}
+            addLabel="General note"
+          />
+          {editable && <p className="hint">Pin a note to a spot with the square tool (N), then tap the page.</p>}
+
+          <footer className="panel-foot">
+            <Claim info={info} editable={editable} onDone={q.reload} />
+            <Stuck info={info} editable={editable} onDone={q.reload} />
+          </footer>
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+function namesOf(review: { by: string } | undefined, names: Map<string, string>, me: { id: string }) {
+  if (!review) return '';
+  return review.by === me.id ? ' by you' : ` by ${names.get(review.by) ?? 'staff'}`;
+}
+
+const pinLetter = (i: number) => (i < 26 ? String.fromCharCode(97 + i) : `${String.fromCharCode(97 + Math.floor(i / 26) - 1)}${String.fromCharCode(97 + (i % 26))}`);
+
+function NoteSection(props: {
+  title: string;
+  notes: (NoteView & { text: Y.Text })[];
+  conn: LayerConnection | null;
+  names: Map<string, string>;
+  macros: Macros;
+  pinLetters: Map<string, string>;
+  selectedNote: string | null;
+  focusNote: string | null;
+  editable: boolean;
+  me: { id: string };
+  onSelect(n: NoteView): void;
+  onAdd(): void;
+  addLabel: string;
+}) {
+  return (
+    <section className="note-section">
+      <div className="section-label">{props.title}</div>
+      {props.notes.map((n) => (
+        <NoteCard key={n.id} note={n} {...props} />
+      ))}
+      {props.editable && (
+        <button className="link add-note" onClick={props.onAdd}>
+          + {props.addLabel}
+        </button>
+      )}
+    </section>
+  );
+}
+
+function NoteCard(props: {
+  note: NoteView & { text: Y.Text };
+  conn: LayerConnection | null;
+  names: Map<string, string>;
+  macros: Macros;
+  pinLetters: Map<string, string>;
+  selectedNote: string | null;
+  focusNote: string | null;
+  editable: boolean;
+  me: { id: string };
+  onSelect(n: NoteView): void;
+}) {
+  const { note, conn } = props;
+  const ref = useRef<HTMLElement>(null);
+  const [confirming, setConfirming] = useState(false);
+  const selected = props.selectedNote === note.id;
+  useEffect(() => {
+    if (selected) ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [selected]);
+  const letter = props.pinLetters.get(note.id);
+  const author = note.author === props.me.id ? 'You' : (props.names.get(note.author) ?? 'Staff');
+  const remove = () => {
+    if (!conn) return;
+    if (note.body.trim() && !confirming) return setConfirming(true);
+    notesOf(conn.doc).delete(note.id);
+  };
+  return (
+    <article ref={ref} className={`note-card${selected ? ' selected' : ''}`} onClick={() => props.onSelect(note)}>
+      <div className="note-meta">
+        {letter && <span className="pin static">{letter}</span>}
+        <span className="small muted">
+          {note.anchor.kind === 'point' ? `Pinned on page ${note.anchor.page + 1} · ` : ''}
+          {author}
+        </span>
+        {props.editable && (
+          <button className="link small" onClick={(e) => (e.stopPropagation(), remove())} onBlur={() => setConfirming(false)}>
+            {confirming ? 'Delete this note?' : 'Delete'}
+          </button>
+        )}
+      </div>
+      {props.editable && conn ? (
+        <NoteEditor text={note.text} awareness={conn.provider.awareness} macros={props.macros} autoFocus={props.focusNote === note.id} />
+      ) : (
+        <div className="note-editor">
+          <ReadOnlyNote text={note.text} macros={props.macros} />
+        </div>
+      )}
+    </article>
+  );
+}
+
+/** Read-only staff (viewing as someone): the source, not an editor. */
+function ReadOnlyNote({ text }: { text: Y.Text; macros: Macros }) {
+  const [src, setSrc] = useState(text.toString());
+  useEffect(() => {
+    const fn = () => setSrc(text.toString());
+    text.observe(fn);
+    return () => text.unobserve(fn);
+  }, [text]);
+  return <pre className="tex-source">{src}</pre>;
+}
+
+function ReturnButton({ info, name, disabled, onDone }: { info: GradingInfo; name: string; disabled: boolean; onDone(): void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<Error | null>(null);
+  if (info.layer.returnedAt) return <span className="returned-tag">Returned</span>;
+  return (
+    <>
+      <button
+        className="button accent"
+        disabled={busy || disabled}
+        onClick={async () => {
+          setBusy(true);
+          try {
+            await post(`/api/submissions/${info.id}/return`);
+            onDone();
+          } catch (err) {
+            setError(err as Error);
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        Return to {name}
+      </button>
+      <ErrorText error={error} />
+    </>
+  );
+}
+
+function Claim({ info, editable, onDone }: { info: GradingInfo; editable: boolean; onDone(): void }) {
+  const c = info.layer.claimedBy;
+  if (!c) return <span className="small muted">No grader yet: whoever writes first becomes the grader.</span>;
+  if (c.id === info.me.id) return <span className="small muted">You’re the grader.</span>;
+  return (
+    <span className="small">
+      Grader: {c.name}.{' '}
+      {editable && (
+        <button className="link" onClick={() => void post(`/api/submissions/${info.id}/claim`).then(onDone)}>
+          Take over
+        </button>
+      )}
+    </span>
+  );
+}
+
+function Stuck({ info, editable, onDone }: { info: GradingInfo; editable: boolean; onDone(): void }) {
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState('');
+  const set = async (r: string | null) => {
+    await post(`/api/submissions/${info.id}/stuck`, { reason: r });
+    setOpen(false);
+    setReason('');
+    onDone();
+  };
+  if (info.layer.stuck) {
+    return (
+      <div className="stuck">
+        <span className="small">
+          <b>Stuck</b> ({info.layer.stuck.by}): {info.layer.stuck.reason}
+        </span>
+        {editable && (
+          <button className="link small" onClick={() => void set(null)}>
+            Clear
+          </button>
+        )}
+      </div>
+    );
+  }
+  if (!editable) return null;
+  if (!open) {
+    return (
+      <button className="button secondary small-button" onClick={() => setOpen(true)}>
+        I’m stuck
+      </button>
+    );
+  }
+  return (
+    <form
+      className="row compact"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (reason.trim()) void set(reason.trim());
+      }}
+    >
+      <input autoFocus placeholder="What’s the question?" value={reason} onChange={(e) => setReason(e.target.value)} aria-label="Why you’re stuck" />
+      <button className="button small-button">Flag</button>
+      <button type="button" className="link small" onClick={() => setOpen(false)}>
+        Cancel
+      </button>
+    </form>
+  );
+}

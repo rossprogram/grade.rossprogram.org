@@ -76,6 +76,12 @@ export type Submission = {
   processingError: string | null;
   submittedAt: string;
   late: boolean;
+  /** Students: set once feedback is returned. */
+  returnedAt?: string | null;
+  /** Students, once returned: problem id → square state. */
+  squares?: Record<string, 'feedback' | 'reviewed' | 'none'> | null;
+  /** Staff only. */
+  layer?: { state: 'submitted' | 'drafted' | 'returned'; returnedAt: string | null; claimedBy: string | null; stuck: string | null } | null;
 };
 
 export type Problem = { id: string; position: number; label: string };

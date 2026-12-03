@@ -4,7 +4,8 @@ import { HIGHLIGHTER_ALPHA, sizeCanvas } from './render.ts';
 import type { LatencyStats } from './stats.ts';
 import type { InkStore } from './store.ts';
 
-export type Tool = InkTool | 'eraser';
+/** 'pin' places a pinned note; the viewer handles it as a tap, not ink. */
+export type Tool = InkTool | 'eraser' | 'pin';
 export type Size = 0 | 1 | 2;
 
 export const WIDTHS: Record<InkTool, [number, number, number]> = {
@@ -96,6 +97,7 @@ export class InkInput {
   private onDown = (e: PointerEvent) => {
     if (this.active) return;
     const barrelEraser = e.button === 5 || (e.buttons & 32) !== 0;
+    if (this.settings.tool === 'pin' && !barrelEraser) return;
     const drawsHere =
       e.pointerType === 'pen' || (e.pointerType === 'mouse' && this.settings.mouseDraws && e.button === 0);
     if (!drawsHere && !barrelEraser) return;
