@@ -62,6 +62,7 @@ export type Role = 'instructor' | 'grader' | 'student';
 export type Me = {
   person: { id: string; email: string; name: string; isSuperuser: boolean };
   viewingAs: { actorName: string } | null;
+  preferences: { notifyMessages: boolean };
   canViewAs: boolean;
   courses: { id: string; title: string; role: Role | null }[];
 };

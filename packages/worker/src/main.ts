@@ -2,6 +2,8 @@ import { loadConfig } from '@grade/server/config.ts';
 import { createPool } from '@grade/server/db.ts';
 import { startBoss, type JobPayloads } from '@grade/server/jobs.ts';
 import { createMailer } from '@grade/server/mail.ts';
+import { BossJobs } from '@grade/server/jobs.ts';
+import { sendMessageDigest } from '@grade/server/notify.ts';
 import { migrate } from '@grade/server/migrate.ts';
 import { S3Storage } from '@grade/server/storage.ts';
 import Anthropic from '@anthropic-ai/sdk';
@@ -42,6 +44,11 @@ await boss.work<JobPayloads['process-submission']>('process-submission', { batch
 
 await boss.work<JobPayloads['send-email']>('send-email', { batchSize: 1 }, async ([job]) => {
   await mailer.send(job!.data);
+});
+
+await boss.work<JobPayloads['message-digest']>('message-digest', { batchSize: 1 }, async ([job]) => {
+  const result = await sendMessageDigest({ db, mailer, jobs: new BossJobs(boss), config }, job!.data.personId);
+  console.log(`message-digest ${job!.data.personId}: ${result}`);
 });
 
 // Failures here are logged only: grading never waits on splitting (§5.2).

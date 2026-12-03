@@ -609,8 +609,15 @@ the values open.
 - **S3.** One private bucket. Keys are never sent to clients; downloads use
   presigned GETs with a lifetime of a few minutes, issued after an
   authorization check. Objects are immutable: a resubmission writes new keys.
-- **Email.** SES from a `rossprogram.org` address. Two templates only: login
-  code and feedback returned.
+- **Email.** SES from no-reply@rossprogram.org (the domain is verified with
+  DKIM, so any address at it can send); every email ends by pointing to
+  ross@rossprogram.org. Templates: login code, feedback returned, and
+  **(new)** the message digest: on by default per person
+  (`person.notify_messages`), at most one a day (`person.message_email_at`),
+  naming course, set and count but never message text. A student's message
+  notifies the course's staff; a staff message notifies the student. Later
+  messages in the day wait for a `message-digest` job scheduled for when the
+  day is up, which sends only what is still unread.
 - **Configuration** is environment variables: database URL, bucket, SES
   identity, Lambda function name, Claude API key, model id. Every variable has
   a development default (`packages/server/src/config.ts`, `.env.example`).
@@ -659,8 +666,6 @@ defaults to on; the superuser can switch it off per course). Only instructors cr
 
 Carried from PLAN.md:
 
-- Threshold values for "not started" and "draft untouched". The mechanism is
-  per-course columns (§8).
 
 Raised by this document:
 

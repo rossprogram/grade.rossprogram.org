@@ -32,7 +32,7 @@ We do not collect your location, contacts, device identifiers, or browsing activ
 
 - To let you sign in, submit work, and read feedback.
 - To let course staff read submissions, write feedback, return it, and see which work still needs attention.
-- To send you email: sign-in codes, and a notice when feedback on your work has been returned.
+- To send you email: sign-in codes, a notice when feedback on your work has been returned, and, unless you turn it off on your account page, at most one email a day saying you have new messages. These emails name the course and problem set but do not include the messages themselves.
 - To find where each problem begins in a submission, so graders can move between problems (see below).
 - To keep the Service secure, for example by limiting repeated sign-in attempts.
 

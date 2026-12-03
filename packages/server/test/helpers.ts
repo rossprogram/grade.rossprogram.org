@@ -48,9 +48,9 @@ export class RecordingMailer implements Mailer {
 }
 
 export class RecordingJobs implements Jobs {
-  sent: { name: JobName; data: unknown; key?: string }[] = [];
-  async send<N extends JobName>(name: N, data: JobPayloads[N], opts: { key?: string } = {}) {
-    this.sent.push({ name, data, key: opts.key });
+  sent: { name: JobName; data: unknown; key?: string; startAfter?: Date }[] = [];
+  async send<N extends JobName>(name: N, data: JobPayloads[N], opts: { key?: string; startAfter?: Date } = {}) {
+    this.sent.push({ name, data, key: opts.key, startAfter: opts.startAfter });
   }
 }
 

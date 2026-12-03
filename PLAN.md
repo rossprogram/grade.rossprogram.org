@@ -177,6 +177,13 @@ Screen mocks: https://claude.ai/artifact/34wsMWLufDdEVcwtkvnTZ4
 
 - Only instructors create problem sets and edit the roster; graders grade.
 - Uploads are capped at 50 MB.
+- Late is measured against the current due date; moving a due date relabels
+  earlier submissions. Late work hardly matters in a formative program.
+- Needs-attention thresholds: 3 days for "not started" and "draft untouched".
+- Chat messages send email, as an option each person can turn off, at most
+  one email a day (later messages are gathered into the next day's email).
+- All email comes from no-reply@rossprogram.org and says to write to
+  ross@rossprogram.org for help.
 - A model may split submissions (find where each problem starts) and list
   the problems in a problem-set handout. It never grades or writes feedback.
   The privacy policy says so. On by default for new courses; the superuser
@@ -187,5 +194,3 @@ Screen mocks: https://claude.ai/artifact/34wsMWLufDdEVcwtkvnTZ4
 
 ## Open questions
 
-- Thresholds for "not started" and "draft untouched" in the needs-attention
-  list.

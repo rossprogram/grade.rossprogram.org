@@ -25,7 +25,9 @@ const Env = z.object({
   S3_SECRET_ACCESS_KEY: z.string().optional(),
 
   MAIL_DRIVER: z.enum(['console', 'ses']).optional(),
-  MAIL_FROM: z.string().default('Ross Program <ross@rossprogram.org>'),
+  MAIL_FROM: z.string().default('Ross Program <no-reply@rossprogram.org>'),
+  /** Where people can actually write: emails come from a no-reply address. */
+  MAIL_HELP: z.string().default('ross@rossprogram.org'),
   SES_REGION: z.string().default('us-east-1'),
 
   MAX_UPLOAD_MB: z.coerce.number().positive().default(50),
@@ -78,6 +80,7 @@ export function loadConfig(env?: NodeJS.ProcessEnv) {
     mail: {
       driver: e.MAIL_DRIVER ?? (production ? 'ses' : 'console'),
       from: e.MAIL_FROM,
+      help: e.MAIL_HELP,
       sesRegion: e.SES_REGION,
     },
     maxUploadBytes: Math.round(e.MAX_UPLOAD_MB * 1024 * 1024),

@@ -144,12 +144,21 @@ export function authRoutes({ db, config, mailer, layers }: Deps) {
               where m.person_id = $1 order by c.created_at desc`,
         [p.id],
       );
+      const prefs = await one<{ notify_messages: boolean }>(db, 'select notify_messages from person where id = $1', [p.id]);
       return {
         person: { id: p.id, email: p.email, name: p.name, isSuperuser: p.is_superuser },
+        preferences: { notifyMessages: prefs?.notify_messages ?? true },
         viewingAs: auth.readOnly ? { actorName: auth.actor.name || auth.actor.email } : null,
         canViewAs: auth.actor.is_superuser,
         courses,
       };
+    });
+
+    /** Your own preferences (refused while viewing as someone, like every write). */
+    app.patch('/api/me/preferences', async (req) => {
+      const { notifyMessages } = parse(z.object({ notifyMessages: z.boolean() }), req.body);
+      await db.query('update person set notify_messages = $2 where id = $1', [authOf(req).person.id, notifyMessages]);
+      return { notifyMessages };
     });
 
     /** Superuser: everyone, for the view-as picker. */

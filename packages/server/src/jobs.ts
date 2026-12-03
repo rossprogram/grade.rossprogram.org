@@ -6,13 +6,14 @@ export type JobPayloads = {
   'send-email': { to: string; subject: string; text: string };
   'extract-problems': { assignmentId: string };
   'split-problems': { submissionId: string };
+  'message-digest': { personId: string };
 };
 export type JobName = keyof JobPayloads;
-export const JOB_NAMES: JobName[] = ['process-submission', 'send-email', 'extract-problems', 'split-problems'];
+export const JOB_NAMES: JobName[] = ['process-submission', 'send-email', 'extract-problems', 'split-problems', 'message-digest'];
 
 export interface Jobs {
   /** Queue a job. `key` makes it idempotent: one queued job per key. */
-  send<N extends JobName>(name: N, data: JobPayloads[N], opts?: { key?: string }): Promise<void>;
+  send<N extends JobName>(name: N, data: JobPayloads[N], opts?: { key?: string; startAfter?: Date }): Promise<void>;
 }
 
 export async function startBoss(connectionString: string): Promise<PgBoss> {
@@ -31,7 +32,10 @@ export class BossJobs implements Jobs {
     this.boss = boss;
   }
 
-  async send<N extends JobName>(name: N, data: JobPayloads[N], opts: { key?: string } = {}): Promise<void> {
-    await this.boss.send(name, data, opts.key ? { singletonKey: opts.key } : {});
+  async send<N extends JobName>(name: N, data: JobPayloads[N], opts: { key?: string; startAfter?: Date } = {}): Promise<void> {
+    await this.boss.send(name, data, {
+      ...(opts.key ? { singletonKey: opts.key } : {}),
+      ...(opts.startAfter ? { startAfter: opts.startAfter } : {}),
+    });
   }
 }

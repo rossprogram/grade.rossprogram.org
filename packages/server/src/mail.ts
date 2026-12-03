@@ -7,6 +7,11 @@ export interface Mailer {
   send(email: Email): Promise<void>;
 }
 
+/** Every email comes from a no-reply address, so each says where to write instead. */
+export function withFooter(email: Email, help: string): Email {
+  return { ...email, text: `${email.text.trimEnd()}\n\n--\nReplies to this address are not read. For help, write to ${help}.\n` };
+}
+
 /** Development: print the email instead of sending it. */
 export class ConsoleMailer implements Mailer {
   async send(email: Email): Promise<void> {
@@ -40,5 +45,6 @@ export class SesMailer implements Mailer {
 }
 
 export function createMailer(cfg: Config['mail']): Mailer {
-  return cfg.driver === 'ses' ? new SesMailer(cfg) : new ConsoleMailer();
+  const inner = cfg.driver === 'ses' ? new SesMailer(cfg) : new ConsoleMailer();
+  return { send: (email) => inner.send(withFooter(email, cfg.help)) };
 }

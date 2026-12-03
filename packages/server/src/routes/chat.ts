@@ -4,6 +4,7 @@ import { accessOf, authOf, isStaff, requireStaff } from '../access.ts';
 import type { Deps } from '../app.ts';
 import { many, one } from '../db.ts';
 import { badRequest, isUuid, notFound, parse } from '../http.ts';
+import { queueMessageEmails } from '../notify.ts';
 
 const MAX_MESSAGE = 5000;
 const MessageBody = z.object({ body: z.string().trim().min(1).max(MAX_MESSAGE), student: z.string().optional() });
@@ -14,7 +15,7 @@ const BankQuery = z.object({ problem: z.string() });
  * course staff; no private one-to-one channel. The timeline is a query:
  * messages, submissions and returns interleaved (§2).
  */
-export function chatRoutes({ db }: Deps) {
+export function chatRoutes({ db, jobs }: Deps) {
   /** Which student's thread a request means: a student's own; staff name one in the course. */
   async function studentFor(req: Parameters<typeof accessOf>[0], given: unknown): Promise<string> {
     const a = accessOf(req);
@@ -80,6 +81,7 @@ export function chatRoutes({ db }: Deps) {
          on conflict (thread_id, person_id) do update set read_through = excluded.read_through`,
         [thread!.id, authOf(req).person.id],
       );
+      await queueMessageEmails(db, jobs, thread!.id, authOf(req).person.id);
       return msg;
     });
 

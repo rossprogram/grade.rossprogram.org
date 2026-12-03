@@ -1,5 +1,5 @@
 import { useState, type SubmitEvent } from 'react';
-import { del, post, useApi } from '../api.ts';
+import { del, patch, post, useApi } from '../api.ts';
 import { day } from '../format.ts';
 import { ErrorText, Page } from '../ui/Layout.tsx';
 import { useReadOnly, useSession } from '../ui/session.tsx';
@@ -8,7 +8,7 @@ type Token = { id: string; label: string; createdAt: string; lastUsedAt: string 
 
 /** Personal API tokens for editing feedback.tex in an external editor (ARCHITECTURE.md §6). */
 export function Account() {
-  const { me } = useSession();
+  const { me, reload } = useSession();
   const readOnly = useReadOnly();
   const tokens = useApi<Token[]>('/api/tokens');
   const [label, setLabel] = useState('');
@@ -35,6 +35,23 @@ export function Account() {
       <p className="muted">
         {me.person.name} · {me.person.email}
       </p>
+
+      <section className="stack narrow-wide">
+        <div className="section-label">Email</div>
+        <label className="row compact">
+          <input
+            type="checkbox"
+            checked={me.preferences.notifyMessages}
+            disabled={readOnly}
+            onChange={(e) => void patch('/api/me/preferences', { notifyMessages: e.target.checked }).then(reload)}
+          />
+          Email me about new messages (at most one email a day)
+        </label>
+        <p className="hint">
+          Sign-in codes{me.courses.some((c) => c.role === 'student') ? ' and notices that feedback has been returned' : ''} are always
+          sent. Emails come from no-reply@rossprogram.org.
+        </p>
+      </section>
 
       <section className="stack narrow-wide">
         <div className="section-label">Editing feedback in your own editor</div>
