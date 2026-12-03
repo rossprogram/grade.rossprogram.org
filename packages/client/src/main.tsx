@@ -15,6 +15,7 @@ import { Roster } from './pages/Roster.tsx';
 import { Layout } from './ui/Layout.tsx';
 import { RequireSession } from './ui/session.tsx';
 import '@fontsource-variable/inter';
+import '@fontsource/courier-prime/400.css';
 import './styles.css';
 import './site.css';
 

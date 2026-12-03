@@ -2,6 +2,7 @@ import { marked } from 'marked';
 import { Link } from 'react-router';
 import privacy from '../legal/privacy.md?raw';
 import terms from '../legal/terms.md?raw';
+import { SiteName } from '../ui/SiteName.tsx';
 
 const DOCS = { privacy, terms } as const;
 
@@ -12,9 +13,7 @@ export function Legal({ doc }: { doc: keyof typeof DOCS }) {
     <>
       <header className="site-header">
         <nav className="crumbs" aria-label="Breadcrumbs">
-          <Link to="/" className="crumb-home">
-            Ross grading
-          </Link>
+          <SiteName />
         </nav>
       </header>
       <main className="page legal" dangerouslySetInnerHTML={{ __html: html }} />

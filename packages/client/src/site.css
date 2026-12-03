@@ -1059,3 +1059,40 @@ code {
 .legal ul {
   margin: 0 0 12px;
 }
+
+/* The site name: a typewriter face, unlike the rest of the interface. */
+.site-name {
+  font-family: 'Courier Prime', 'Courier New', Courier, ui-monospace, monospace;
+  font-size: 17px;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--ink);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.site-name:hover {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+}
+.site-name-short {
+  display: none;
+}
+.site-name.compact .site-name-full {
+  display: none;
+}
+.site-name.compact .site-name-short {
+  display: inline;
+}
+@media (max-width: 720px) {
+  .site-name-full {
+    display: none;
+  }
+  .site-name-short {
+    display: inline;
+  }
+}
+.login .site-name {
+  align-self: flex-start;
+  font-size: 20px;
+}

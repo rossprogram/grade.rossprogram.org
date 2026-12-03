@@ -101,7 +101,7 @@ export async function sendMessageDigest(
   const total = unread.reduce((n, u) => n + u.n, 0);
   await mailer.send({
     to: p.email,
-    subject: total === 1 ? 'A new message on Ross grading' : `${total} new messages on Ross grading`,
+    subject: total === 1 ? 'A new message on grade.rossprogram.org' : `${total} new messages on grade.rossprogram.org`,
     text:
       `You have new messages:\n\n` +
       unread.map((u) => `  ${u.course} · ${u.title}: ${u.n} new\n  ${config.publicUrl}/a/${u.assignment_id}`).join('\n\n') +

@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router';
 import { post } from '../api.ts';
 import { ErrorText } from '../ui/Layout.tsx';
 import { LegalFooter } from './Legal.tsx';
+import { SiteName } from '../ui/SiteName.tsx';
 
 export function Login() {
   const [params] = useSearchParams();
@@ -38,6 +39,7 @@ export function Login() {
 
   return (
     <main className="login">
+      <SiteName />
       <h1 className="display">Sign in</h1>
       {step === 'email' ? (
         <form onSubmit={requestCode} className="stack">

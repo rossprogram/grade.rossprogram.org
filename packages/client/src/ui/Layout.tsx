@@ -1,6 +1,7 @@
 import { Fragment, type ReactNode } from 'react';
 import { Link, Outlet } from 'react-router';
 import { post } from '../api.ts';
+import { SiteName } from './SiteName.tsx';
 import { useSession } from './session.tsx';
 
 export type Crumb = { label: string; to?: string };
@@ -36,9 +37,7 @@ export function Header({ crumbs = [] }: { crumbs?: Crumb[] }) {
   return (
     <header className="site-header">
       <nav className="crumbs" aria-label="Breadcrumbs">
-        <Link to="/" className="crumb-home">
-          Ross grading
-        </Link>
+        <SiteName />
         {crumbs.map((c, i) => (
           <Fragment key={i}>
             <span className="sep" aria-hidden="true">

@@ -15,6 +15,7 @@ import { Viewer, type BandSegment, type PinView, type RegionMark, type ViewerCon
 import { NoteEditor } from './NoteEditor.tsx';
 import { ReuseList } from './ReuseList.tsx';
 import { Thread } from '../ui/Thread.tsx';
+import { SiteName } from '../ui/SiteName.tsx';
 import { useLayer, usePresence, useYChange, type LayerConnection } from './useLayer.ts';
 
 type GradingInfo = {
@@ -245,6 +246,8 @@ export function Grading() {
     <div className="grading">
       <header className="grading-header">
         <div className="crumbs">
+          <SiteName compact />
+          <span className="sep">/</span>
           <Link to={`/c/${info.assignment.courseId}`}>{info.assignment.courseTitle}</Link>
           <span className="sep">/</span>
           <Link to={`/a/${info.assignment.id}`}>{info.assignment.title}</Link>
