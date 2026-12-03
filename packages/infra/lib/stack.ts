@@ -143,7 +143,11 @@ export class GradeStack extends cdk.Stack {
     role.addToPolicy(
       new iam.PolicyStatement({
         actions: ['ses:SendEmail', 'ses:SendRawEmail'],
-        resources: [`arn:aws:ses:${props.sesRegion}:${this.account}:identity/${props.sesIdentity}`],
+        // The From address is verified both as itself and through its domain; SES may check either.
+        resources: [
+          `arn:aws:ses:${props.sesRegion}:${this.account}:identity/${props.sesIdentity}`,
+          `arn:aws:ses:${props.sesRegion}:${this.account}:identity/${props.mailFrom.match(/<(.+)>/)?.[1] ?? props.mailFrom}`,
+        ],
       }),
     );
 
