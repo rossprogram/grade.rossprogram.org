@@ -84,7 +84,27 @@ finger scrolling stays smooth with many strokes; memory on long scans.
 
 ## Production
 
-One host running `packages/server` (`npm -w @grade/server start`) and
-`packages/worker` beside managed Postgres, S3 and SES; set the variables in
-`.env.example` and `CLIENT_DIST=packages/client/dist` after `npm run build`.
-Hosting is still an open question (ARCHITECTURE.md §9).
+AWS account 610450925177, us-east-2, defined in `packages/infra` (CDK). Always
+use the `ross-deploy` profile; the `default` profile is the root key.
+
+| Piece | What |
+|---|---|
+| Web host | EC2 t4g.small (Amazon Linux 2023), web + worker under systemd, Caddy for TLS; no SSH (Systems Manager only) |
+| Database | RDS Postgres 17, private, TLS required, 35-day backups, deletion protection |
+| Files | Private S3 bucket, versioned, CORS only for https://grade.rossprogram.org |
+| TeX | Lambda `grade-tex` from `packages/tex-lambda`, no network, invoked only by the host's role |
+| Mail | SES in us-east-1 from ross@rossprogram.org |
+| Secrets | Secrets Manager: `grade/db`, `grade/app`, `grade/anthropic` |
+
+```sh
+export AWS_PROFILE=ross-deploy
+npm -w @grade/infra run diff          # what would change
+npm -w @grade/infra run deploy        # infrastructure (builds and pushes the TeX image)
+npm -w @grade/infra run deploy-app    # ship the current tree to the host
+npm -w @grade/infra run remote -- superuser you@example.org "Your Name"
+npm -w @grade/infra run remote -- logs
+```
+
+To turn on problem splitting, store an Anthropic API key:
+`aws secretsmanager put-secret-value --secret-id grade/anthropic --secret-string <key>`
+and redeploy the app (or restart it).

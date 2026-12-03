@@ -1,0 +1,24 @@
+{
+  "name": "@grade/infra",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "cdk": "cdk",
+    "synth": "cdk synth",
+    "diff": "cdk diff",
+    "deploy": "cdk deploy",
+    "typecheck": "tsc --noEmit",
+    "deploy-app": "node deploy-app.ts",
+    "remote": "node remote.ts"
+  },
+  "devDependencies": {
+    "@aws-sdk/client-cloudformation": "^3.1184.0",
+    "@aws-sdk/client-s3": "^3.1184.0",
+    "@aws-sdk/client-ssm": "^3.1184.0",
+    "@types/node": "^26.6.11",
+    "aws-cdk": "^2.1149.0",
+    "aws-cdk-lib": "^2.278.0",
+    "constructs": "^10.8.1",
+    "typescript": "^7.0.2"
+  }
+}
