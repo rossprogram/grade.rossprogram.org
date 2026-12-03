@@ -382,6 +382,20 @@ Lambda implementation:
   network path at all **(new)**.
 - The worker, not the Lambda, reads the source from S3 and writes the PDF and
   log back.
+- **(new) TeX can read any file its process can.** Tested in the image:
+  `openin_any=p` does not stop `\input{/etc/passwd}` in TeX Live 2026, and
+  LuaTeX's Lua can read files too. So the design does not rely on it.
+  TeX runs with only the variables it needs: none of Lambda's credentials
+  or runtime endpoints are in its environment (an image test checks this
+  with a canary). What remains: Lambda's own runtime process holds the
+  function role's temporary credentials in its environment, which a
+  determined author could read through `/proc` and see in their PDF. That
+  role can only manage the function's network interfaces and write its
+  logs, and expires within hours; the function itself has no network.
+  Accepted for now; to verify on the deployed function.
+- Image tests (`packages/tex-lambda/image.test.mjs`, run against the image
+  under Docker) cover compiling, XeLaTeX, the failure log, refused shell
+  escape, the time limit, and the clean environment.
 
 The two items PLAN.md asks to confirm, and how the design depends on them:
 

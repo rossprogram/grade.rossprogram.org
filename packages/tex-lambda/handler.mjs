@@ -23,9 +23,17 @@ export function chooseEngine(source, requested) {
   return 'pdflatex';
 }
 
+/**
+ * TeX can read any file this process can (paranoid openin_any does not stop
+ * absolute paths in current TeX Live), so it runs with only the variables it
+ * needs: none of Lambda's credentials or runtime endpoints reach it.
+ */
+const TEX_ENV_KEYS = ['PATH', 'TEXMFVAR', 'TEXMFCONFIG', 'TEXMFHOME', 'HOME', 'shell_escape', 'openin_any', 'openout_any', 'LANG'];
+const texEnv = () => Object.fromEntries(TEX_ENV_KEYS.filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]]));
+
 const run = (cmd, args, cwd) =>
   new Promise((resolve) => {
-    execFile(cmd, args, { cwd, timeout: COMPILE_MS, killSignal: 'SIGKILL', maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) =>
+    execFile(cmd, args, { cwd, env: texEnv(), timeout: COMPILE_MS, killSignal: 'SIGKILL', maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) =>
       resolve({ timedOut: err?.killed === true, code: err ? (err.code ?? 1) : 0, out: `${stdout}${stderr}` }),
     );
   });
