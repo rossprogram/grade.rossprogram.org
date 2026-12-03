@@ -88,6 +88,39 @@ describe('submissions', () => {
     expect(mine.versions[0].late).toBe(false);
   });
 
+  it('numbers simultaneous confirms without a duplicate version', async () => {
+    const slots = await Promise.all(
+      [1, 2, 3].map(async () => {
+        const slot = (await ben.post(`/api/assignments/${ids.assignmentId}/submissions/upload`, { kind: 'pdf', size: PDF.length, name: 'p.pdf' })).json();
+        await ctx.storage.put(slot.key, PDF);
+        return slot.key as string;
+      }),
+    );
+    const before = (await ben.get(`/api/assignments/${ids.assignmentId}`)).json().versions.length;
+    const results = await Promise.all(slots.map((key) => ben.post(`/api/assignments/${ids.assignmentId}/submissions`, { key, kind: 'pdf', name: 'p.pdf' })));
+    expect(results.map((r) => r.statusCode)).toEqual([200, 200, 200]);
+    const versions = (await ben.get(`/api/assignments/${ids.assignmentId}`)).json().versions.map((v: { version: number }) => v.version);
+    expect(versions.slice(0, 3).sort()).toEqual([before + 1, before + 2, before + 3]);
+  });
+
+  it('marks work submitted after the due date late, and still accepts it', async () => {
+    // Due just after Ada's latest submission: earlier versions on time, the next one late.
+    await ctx.db.query(
+      `update assignment set due_at = (select max(submitted_at) from submission where student_id = $2) + interval '1 millisecond' where id = $1`,
+      [ids.assignmentId, ids.ada],
+    );
+    await new Promise((r) => setTimeout(r, 5));
+    try {
+      const r = await submit(ada);
+      expect(r.statusCode).toBe(200);
+      const mine = (await ada.get(`/api/assignments/${ids.assignmentId}`)).json();
+      expect(mine.versions[0].late).toBe(true);
+      expect(mine.versions.at(-1).late).toBe(false); // earlier versions keep their own badge
+    } finally {
+      await ctx.db.query(`update assignment set due_at = now() + interval '1 day' where id = $1`, [ids.assignmentId]);
+    }
+  });
+
   it('is idempotent on confirm', async () => {
     const slot = (await ben.post(`/api/assignments/${ids.assignmentId}/submissions/upload`, { kind: 'pdf', size: PDF.length, name: 'x.pdf' })).json();
     await ctx.storage.put(slot.key, PDF);

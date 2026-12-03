@@ -25,7 +25,18 @@ const UNLOAD_AFTER_MS = 30_000;
 const COMPACT_EVERY = 300;
 const EDIT_STAMP_MS = 5000;
 
-type Conn = { ws: WebSocket; person: string; readOnly: boolean; awarenessIds: Set<number> };
+type Conn = {
+  ws: WebSocket;
+  person: string;
+  readOnly: boolean;
+  awarenessIds: Set<number>;
+  /** Access is checked when a socket connects; these let it be revoked later. */
+  sessionId: string;
+  courseId: string;
+};
+
+/** Who a socket belongs to, for revoking access later. */
+export type Joiner = { person: string; readOnly: boolean; sessionId: string; courseId: string };
 
 type Room = {
   layerId: string;
@@ -62,6 +73,8 @@ export function bufferMessages(ws: WebSocket): { stop(): Uint8Array[] } {
 
 export class LayerHost {
   private rooms = new Map<string, Promise<Room>>();
+  /** Loaded rooms, for synchronous revocation. */
+  private live = new Map<string, Room>();
   private readonly db: Pool;
 
   constructor(db: Pool) {
@@ -69,10 +82,10 @@ export class LayerHost {
   }
 
   /** Attach a WebSocket to a layer. Staff connections write; students only read. */
-  async join(layerId: string, ws: WebSocket, who: { person: string; readOnly: boolean }, early?: { stop(): Uint8Array[] }) {
+  async join(layerId: string, ws: WebSocket, who: Joiner, early?: { stop(): Uint8Array[] }) {
     const room = await this.room(layerId);
     clearTimeout(room.unloadTimer);
-    const conn: Conn = { ws, person: who.person, readOnly: who.readOnly, awarenessIds: new Set() };
+    const conn: Conn = { ws, awarenessIds: new Set(), ...who };
     room.conns.add(conn);
 
     ws.on('message', (data: Buffer) => {
@@ -114,6 +127,31 @@ export class LayerHost {
     const room = await this.room(layerId);
     if (room.conns.size === 0) this.scheduleUnload(room);
     return fn(room.doc);
+  }
+
+  /** A session ended or changed identity (sign-out, view as): close its sockets. */
+  disconnectSession(sessionId: string): number {
+    return this.disconnect((c) => c.sessionId === sessionId);
+  }
+
+  /** Someone's role in a course changed or ended: close their sockets there; they reconnect with new access. */
+  disconnectMember(personId: string, courseId: string): number {
+    return this.disconnect((c) => c.person === personId && c.courseId === courseId);
+  }
+
+  private disconnect(match: (c: Conn) => boolean): number {
+    let n = 0;
+    for (const room of this.live.values()) {
+      for (const c of room.conns) {
+        if (!match(c)) continue;
+        // Stop listening first, so nothing it sent after this point is applied.
+        c.ws.removeAllListeners('message');
+        c.ws.close(CLOSE_FORBIDDEN, 'access changed');
+        this.leave(room, c);
+        n++;
+      }
+    }
+    return n;
   }
 
   async closeAll(): Promise<void> {
@@ -159,6 +197,7 @@ export class LayerHost {
       lastStamp: 0,
     };
     room.awareness.setLocalState(null); // the server has no presence of its own
+    this.live.set(layerId, room);
 
     doc.on('update', (update: Uint8Array, origin: unknown) => {
       if (origin === 'load') return;
@@ -282,6 +321,7 @@ export class LayerHost {
     clearTimeout(room.unloadTimer);
     clearTimeout(room.projectTimer);
     this.rooms.delete(room.layerId);
+    this.live.delete(room.layerId);
     await room.chain;
     await projectLayer(this.db, room.layerId, room.doc);
     await compact(this.db, room.layerId, room.doc, room.lastSeq);

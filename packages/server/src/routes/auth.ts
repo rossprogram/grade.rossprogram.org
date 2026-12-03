@@ -24,7 +24,7 @@ const EmailBody = z.object({ email: z.string().trim().pipe(z.email().max(320)) }
 const VerifyBody = z.object({ email: z.string().max(320), code: z.string().regex(/^\d{6}$/, 'six digits') });
 const WRONG_CODE = 'That code is wrong or has expired. Request a new one.';
 
-export function authRoutes({ db, config, mailer }: Deps) {
+export function authRoutes({ db, config, mailer, layers }: Deps) {
   const requestLimit = new RateLimiter(20, CODE_WINDOW_MS);
   const verifyLimit = new RateLimiter(40, CODE_WINDOW_MS);
 
@@ -112,6 +112,7 @@ export function authRoutes({ db, config, mailer }: Deps) {
 
     app.post('/api/auth/logout', async (req, reply) => {
       await db.query('delete from session where id = $1', [authOf(req).sessionId]);
+      layers.disconnectSession(authOf(req).sessionId);
       reply.clearCookie(SESSION_COOKIE, { path: '/' });
       return { ok: true };
     });
@@ -125,6 +126,8 @@ export function authRoutes({ db, config, mailer }: Deps) {
       const target = personId && personId !== auth.actor.id ? personId : null;
       if (target && !(await one(db, 'select 1 from person where id = $1', [target]))) throw notFound();
       await db.query('update session set view_as_person_id = $1 where id = $2', [target, auth.sessionId]);
+      // Open sockets carry the old identity's access; make them reconnect.
+      layers.disconnectSession(auth.sessionId);
       return { ok: true };
     });
 

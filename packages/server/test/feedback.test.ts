@@ -192,3 +192,88 @@ describe('persistence', () => {
     expect(g.queue.map((q: { name: string }) => q.name)).toEqual(['Ada', 'Ben']);
   });
 });
+
+describe('resubmission', () => {
+  it('gets a fresh layer, while the returned feedback stays readable', async () => {
+    const slot = (await ada.post(`/api/assignments/${ids.assignmentId}/submissions/upload`, { kind: 'pdf', size: PDF.length, name: 'v2.pdf' })).json();
+    await ctx.storage.put(slot.key, PDF);
+    const v2 = (await ada.post(`/api/assignments/${ids.assignmentId}/submissions`, { key: slot.key, kind: 'pdf', name: 'v2.pdf' })).json().id;
+    await ctx.db.query(`update submission set processing_state = 'ready', page_count = 1 where id = $1`, [v2]);
+
+    const page = (await ada.get(`/api/assignments/${ids.assignmentId}`)).json();
+    expect(page.versions.map((v: { returnedAt: string | null }) => v.returnedAt !== null)).toEqual([false, true]);
+    expect(page.versions[1].squares).not.toBeNull();
+    expect((await ada.get(`/api/submissions/${sub}/feedback`)).json().notes).toHaveLength(1);
+
+    const g = await connectLayer(ctx, grader, v2);
+    expect(strokesOf(g.doc).size).toBe(0);
+    expect(notesOf(g.doc).size).toBe(0);
+    g.close();
+    const layers = await many(ctx.db, 'select l.id from feedback_layer l join submission s on s.id = l.submission_id where s.student_id = $1', [ids.ada]);
+    expect(layers).toHaveLength(2);
+    // The new version isn't returned, so Ada can't open its layer yet.
+    expect(await (await connectLayer(ctx, ada, v2)).closed).toBe(4403);
+  });
+});
+
+describe('view as', () => {
+  it('gives a superuser viewing as a grader a read-only connection', async () => {
+    const su = await login(ctx, 'blaze@x.test');
+    const own = await connectLayer(ctx, su, sub);
+    expect(own.closeCode).toBe(null); // a superuser is staff, and may write as themselves
+    own.close();
+    await su.post('/api/auth/view-as', { personId: ids.grader });
+    const viewing = await connectLayer(ctx, su, sub);
+    expect(viewing.closeCode).toBe(null);
+    expect(strokesOf(viewing.doc).has('s1')).toBe(true); // reads as the grader
+    strokesOf(viewing.doc).set('as-grader', stroke(ids.grader));
+    expect(await viewing.closed).toBe(4403);
+    expect(await serverDoc((d) => strokesOf(d).has('as-grader'))).toBe(false);
+  });
+
+  it('closes open sockets when view-as starts, so they can’t keep writing as the superuser', async () => {
+    const su = await login(ctx, 'blaze@x.test');
+    const open = await connectLayer(ctx, su, sub);
+    expect(open.closeCode).toBe(null);
+    await su.post('/api/auth/view-as', { personId: ids.ada });
+    expect(await open.closed).toBe(4403);
+  });
+});
+
+describe('revoking access to open sockets', () => {
+  it('signing out closes that session’s sockets', async () => {
+    const c = await login(ctx, 'inst@x.test');
+    const open = await connectLayer(ctx, c, sub);
+    const other = await connectLayer(ctx, inst, sub); // another session of the same person stays
+    await c.post('/api/auth/logout');
+    expect(await open.closed).toBe(4403);
+    expect(other.closeCode).toBe(null);
+    other.close();
+  });
+
+  it('a role change closes the person’s sockets in that course', async () => {
+    const g2 = await login(ctx, 'grader@x.test');
+    const open = await connectLayer(ctx, g2, sub);
+    await inst.post(`/api/courses/${ids.courseId}/roster`, { entries: [{ email: 'grader@x.test', role: 'student' }] });
+    try {
+      expect(await open.closed).toBe(4403);
+      // Reconnecting as a student to someone else's submission is refused.
+      expect(await (await connectLayer(ctx, g2, sub)).closed).toBe(4403);
+    } finally {
+      await inst.post(`/api/courses/${ids.courseId}/roster`, { entries: [{ email: 'grader@x.test', role: 'grader' }] });
+    }
+  });
+
+  it('removal from the roster closes the person’s sockets, and they can’t reconnect', async () => {
+    const g2 = await login(ctx, 'grader@x.test');
+    const open = await connectLayer(ctx, g2, sub);
+    const r = await inst.req('DELETE', `/api/courses/${ids.courseId}/roster/${ids.grader}`);
+    expect(r.statusCode).toBe(200);
+    expect(await open.closed).toBe(4403);
+    // A write sent after removal never lands.
+    strokesOf(open.doc).set('after-removal', stroke(ids.grader));
+    await tick();
+    expect(await serverDoc((d) => strokesOf(d).has('after-removal'))).toBe(false);
+    expect((await connectLayer(ctx, g2, sub)).closeCode).toBe(-1); // upgrade refused: not in the course
+  });
+});

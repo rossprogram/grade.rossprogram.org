@@ -21,7 +21,7 @@ const CoursePatch = z.object({
 
 export type RosterEntry = { personId: string; email: string; name: string; role: string };
 
-export function courseRoutes({ db }: Deps) {
+export function courseRoutes({ db, layers }: Deps) {
   const roster = (courseId: string) =>
     many<RosterEntry>(
       db,
@@ -69,6 +69,7 @@ export function courseRoutes({ db }: Deps) {
     app.post('/api/courses/:courseId/roster', async (req) => {
       const a = requireInstructor(req);
       const { entries } = parse(RosterBody, req.body);
+      const changed: string[] = [];
       await tx(db, async (c) => {
         for (const e of entries) {
           const email = normalizeEmail(e.email);
@@ -80,13 +81,21 @@ export function courseRoutes({ db }: Deps) {
              returning id`,
             [email, name],
           );
+          const before = await one<{ role: string }>(
+            c,
+            'select role from membership where course_id = $1 and person_id = $2',
+            [a.courseId, p!.id],
+          );
           await c.query(
             `insert into membership (course_id, person_id, role) values ($1, $2, $3)
              on conflict (course_id, person_id) do update set role = excluded.role`,
             [a.courseId, p!.id, e.role],
           );
+          if (before && before.role !== e.role) changed.push(p!.id);
         }
       });
+      // A role change alters what open sockets may do: make them reconnect.
+      for (const id of changed) layers.disconnectMember(id, a.courseId);
       return roster(a.courseId);
     });
 
@@ -96,6 +105,7 @@ export function courseRoutes({ db }: Deps) {
       if (!isUuid(personId)) throw notFound();
       if (personId === authOf(req).person.id) throw badRequest('You can’t remove yourself from the course');
       await db.query('delete from membership where course_id = $1 and person_id = $2', [a.courseId, personId]);
+      layers.disconnectMember(personId, a.courseId);
       return roster(a.courseId);
     });
   };

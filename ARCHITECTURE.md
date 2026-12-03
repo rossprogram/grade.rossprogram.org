@@ -244,6 +244,11 @@ many submissions, and students must not be able to influence them.
   lacks, closes the socket with code 4400. Copying costs O(document) per
   update, which is fine at this scale; a structural decoder can replace it if
   documents grow large.
+- **(new)** Access is checked when a socket connects, so the server closes
+  open sockets (code 4403) when access changes underneath them: on sign-out
+  and on starting or stopping "view as" (that session's sockets), and when
+  someone's role in a course changes or they leave its roster (their sockets
+  in that course). Clients reconnect, if they still may, with the new access.
 - **(new)** Messages that arrive while the server is still checking access and
   loading the document are buffered, since clients send sync step 1 the
   moment the socket opens. The upgrade itself is subject to the same Origin

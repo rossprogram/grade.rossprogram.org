@@ -57,6 +57,22 @@ describe('login', () => {
     expect(ctx.mailer.sent.filter((e) => e.to === 'out@x.test').length - before).toBe(3);
   });
 
+  it('refuses a code after its ten minutes', async () => {
+    // (Separate accounts per test: each email gets three codes per 15 minutes.)
+    const c = new Client(ctx);
+    await c.post('/api/auth/request', { email: 'ben@x.test' });
+    const code = ctx.mailer.lastCodeFor('ben@x.test')!;
+    await ctx.db.query(`update login_code set expires_at = now() - interval '1 second' where email = 'ben@x.test' and consumed_at is null`);
+    expect((await c.post('/api/auth/verify', { email: 'ben@x.test', code })).statusCode).toBe(400);
+  });
+
+  it('refuses a session older than its lifetime', async () => {
+    const c = await login(ctx, 'ada@x.test');
+    expect((await c.get('/api/me')).statusCode).toBe(200);
+    await ctx.db.query(`update session set created_at = now() - interval '181 days' where person_id = $1`, [ids.ada]);
+    expect((await c.get('/api/me')).statusCode).toBe(401);
+  });
+
   it('rejects mutations without a matching Origin', async () => {
     const c = await login(ctx, 'inst@x.test');
     const r = await c.req('POST', '/api/auth/logout', {}, { origin: 'https://evil.test' });

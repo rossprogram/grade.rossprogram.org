@@ -97,7 +97,12 @@ export function feedbackRoutes({ db, layers, jobs, config }: Deps) {
         socket.close(CLOSE_FORBIDDEN, 'not available');
         return;
       }
-      await layers.join(layerId, socket, { person: auth.person.id, readOnly: !staff || auth.readOnly }, early);
+      await layers.join(
+        layerId,
+        socket,
+        { person: auth.person.id, readOnly: !staff || auth.readOnly, sessionId: auth.sessionId, courseId: access.courseId },
+        early,
+      );
     });
 
     /** Everything the grading view needs besides the document itself. */
