@@ -334,3 +334,49 @@ button.link {
 .eraser-ring[hidden] {
   display: none;
 }
+
+/* Lasso selection (ink/Selection.tsx). */
+.lasso-box {
+  position: absolute;
+  z-index: 4;
+  border: 1.5px dashed var(--ink);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  cursor: move;
+  touch-action: none;
+}
+.lasso-box canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.lasso-box.dragging {
+  background: transparent;
+}
+.lasso-bar {
+  position: absolute;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 6px;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.15);
+  white-space: nowrap;
+}
+.lasso-bar .tool {
+  width: var(--target);
+  height: var(--target);
+}
+.lasso-bar .text-tool {
+  width: auto;
+  padding: 0 10px;
+  font: 600 14px var(--font);
+}
+.lasso-count {
+  padding: 0 6px;
+  font: 600 13px var(--font);
+  color: var(--muted);
+}

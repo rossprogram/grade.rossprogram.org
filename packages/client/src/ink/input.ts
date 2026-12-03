@@ -1,11 +1,12 @@
 import { INK_RGB, MAX_STROKE_POINTS, quantizePoint, type InkTool, type PenColor } from '@grade/shared';
 import { addCapsule, Smoother, tailSample, type Sample } from './geometry.ts';
-import { HIGHLIGHTER_ALPHA, sizeCanvas } from './render.ts';
+import { HIGHLIGHTER_ALPHA, sizeCanvas, strokePath } from './render.ts';
+import { averagePressure, isRoughlyStraight, straightLine } from './shapes.ts';
 import type { LatencyStats } from './stats.ts';
 import type { InkStore } from './store.ts';
 
-/** 'pin' places a pinned note; the viewer handles it as a tap, not ink. */
-export type Tool = InkTool | 'eraser' | 'pin';
+/** 'pin' places a pinned note; the viewer handles it as a tap, not ink. 'lasso' selects strokes. */
+export type Tool = InkTool | 'eraser' | 'pin' | 'lasso';
 export type Size = 0 | 1 | 2;
 
 export const WIDTHS: Record<InkTool, [number, number, number]> = {
@@ -23,6 +24,9 @@ export type InkSettings = {
 
 /** Eraser reach in CSS pixels, independent of zoom. */
 const ERASER_RADIUS_PX = 8;
+/** Holding the pen this still (CSS px) for this long straightens a roughly straight stroke. */
+const HOLD_SLOP_PX = 4;
+export const HOLD_MS = 450;
 
 type Active = {
   pointerId: number;
@@ -30,6 +34,8 @@ type Active = {
   rect: DOMRect;
   scale: number;
   eraser: boolean;
+  /** Drawing a lasso loop: `points` holds [x, y, ...] of the loop. */
+  lasso: boolean;
   tool: InkTool;
   color: PenColor;
   width: number;
@@ -38,6 +44,10 @@ type Active = {
   smoother: Smoother;
   /** Last smoothed sample drawn on the live canvas. */
   last: Sample | null;
+  /** Where the pen last came to rest, and the timer that straightens the stroke if it stays. */
+  hold: { x: number; y: number; timer: ReturnType<typeof setTimeout> } | null;
+  /** Once straightened: the line's start and pressure; the pen now moves its end. */
+  straight: { x: number; y: number; p: number } | null;
 };
 
 /**
@@ -46,6 +56,9 @@ type Active = {
  * scratch canvas. Nothing touches React or Yjs until pen-up.
  */
 export class InkInput {
+  /** A lasso loop closed on a page around these strokes (possibly none). */
+  onLasso: ((page: number, ids: string[]) => void) | null = null;
+
   private _settings: InkSettings = { tool: 'pen', color: 'purple', size: 1, mouseDraws: true };
   get settings(): InkSettings {
     return this._settings;
@@ -110,6 +123,7 @@ export class InkInput {
     if (this.active) return;
     const barrelEraser = e.button === 5 || (e.buttons & 32) !== 0;
     if (this.settings.tool === 'pin' && !barrelEraser) return;
+    if ((e.target as Element).closest('.lasso-box, .lasso-bar')) return; // the selection handles itself
     const drawsHere =
       e.pointerType === 'pen' || (e.pointerType === 'mouse' && this.settings.mouseDraws && e.button === 0);
     if (!drawsHere && !barrelEraser) return;
@@ -124,6 +138,7 @@ export class InkInput {
 
     const { tool: setTool, color, size } = this.settings;
     const eraser = setTool === 'eraser' || barrelEraser;
+    const lasso = setTool === 'lasso' && !eraser;
     const tool: InkTool = setTool === 'highlighter' ? 'highlighter' : 'pen';
     const rect = el.getBoundingClientRect();
     const scale = Number(el.dataset.scale); // CSS px per PDF point, as the page canvas uses
@@ -133,12 +148,15 @@ export class InkInput {
       rect,
       scale,
       eraser,
+      lasso,
       tool,
       color,
       width: WIDTHS[tool][size],
       points: [],
       smoother: new Smoother(tool, WIDTHS[tool][size]),
       last: null,
+      hold: null,
+      straight: null,
     };
     this.store.undo.stopCapturing();
     this.stats.begin(e.timeStamp);
@@ -155,7 +173,7 @@ export class InkInput {
         ctx.setTransform(k, 0, 0, k, 0, 0);
         ctx.fillStyle = INK_RGB[color];
         // Highlighter is drawn opaque and faded by the canvas, so overlapping capsules don't darken.
-        c.style.opacity = tool === 'highlighter' ? String(HIGHLIGHTER_ALPHA) : '1';
+        c.style.opacity = tool === 'highlighter' && !lasso ? String(HIGHLIGHTER_ALPHA) : '1';
       }
     }
     this.samples([e]);
@@ -191,14 +209,19 @@ export class InkInput {
     let evs = e.getCoalescedEvents?.() ?? [];
     if (evs.length === 0) evs = [e];
     this.samples(evs);
-    if (!a.eraser) this.drawLeadingEdge(e);
+    if (!a.eraser && !a.lasso) {
+      if (!a.straight) this.drawLeadingEdge(e);
+      this.watchHold(a, e);
+    }
     this.stats.record(e, evs.length, evs[0]!.timeStamp);
   };
 
   private onUp = (e: PointerEvent) => {
     const a = this.active;
     if (!a || e.pointerId !== a.pointerId) return;
-    if (!a.eraser) this.commit();
+    if (a.hold) clearTimeout(a.hold.timer);
+    if (a.lasso) this.onLasso?.(a.page, this.store.lassoed(a.page, a.points));
+    else if (!a.eraser) this.commit();
     // A pen that can't hover gives no more positions after lifting, so its ring goes.
     if (e.pointerType !== 'mouse') this.hideRing();
     this.clearOverlays();
@@ -213,6 +236,17 @@ export class InkInput {
       const y = (ev.clientY - a.rect.top) / a.scale;
       if (a.eraser) {
         this.store.erase(this.store.hitTest(a.page, x, y, ERASER_RADIUS_PX / a.scale));
+        continue;
+      }
+      if (a.lasso) {
+        a.points.push(x, y);
+        this.drawLasso(a);
+        continue;
+      }
+      if (a.straight) {
+        // Straightened: the pen moves the line's end, and it stays straight.
+        a.points = straightLine(a.straight.x, a.straight.y, x, y, a.straight.p);
+        this.drawWhole(a);
         continue;
       }
       // Mice report 0.5 while pressed; pens report real pressure, but can report 0 on touchdown.
@@ -231,6 +265,57 @@ export class InkInput {
       }
       this.addSample(a, q[0], q[1], q[2]);
     }
+  }
+
+  /**
+   * Hold to straighten (as in Apple Notes): when the pen rests for HOLD_MS
+   * and the stroke so far is roughly a line, it becomes one.
+   */
+  private watchHold(a: Active, e: PointerEvent) {
+    if (a.straight) return;
+    if (a.hold && Math.hypot(e.clientX - a.hold.x, e.clientY - a.hold.y) <= HOLD_SLOP_PX) return;
+    if (a.hold) clearTimeout(a.hold.timer);
+    a.hold = { x: e.clientX, y: e.clientY, timer: setTimeout(() => this.straighten(a), HOLD_MS) };
+  }
+
+  private straighten(a: Active) {
+    if (this.active !== a || a.straight || !isRoughlyStraight(a.points)) return;
+    const n = a.points.length;
+    const p = averagePressure(a.points);
+    a.straight = { x: a.points[0]!, y: a.points[1]!, p };
+    a.points = straightLine(a.points[0]!, a.points[1]!, a.points[n - 3]!, a.points[n - 2]!, p);
+    this.drawWhole(a);
+  }
+
+  /** Redraw the whole in-progress stroke (once straightened, it changes as a whole). */
+  private drawWhole(a: Active) {
+    for (const [c, ctx] of [[this.live, this.liveCtx], [this.predict, this.predictCtx]] as const) {
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, c.width, c.height);
+      ctx.restore();
+    }
+    this.liveCtx.fill(strokePath({ tool: a.tool, width: a.width, points: a.points }));
+  }
+
+  /** The lasso loop so far, dashed, closing back to its start. */
+  private drawLasso(a: Active) {
+    const ctx = this.liveCtx;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, this.live.width, this.live.height);
+    ctx.restore();
+    const p = a.points;
+    if (p.length < 4) return;
+    ctx.beginPath();
+    ctx.moveTo(p[0]!, p[1]!);
+    for (let i = 2; i < p.length; i += 2) ctx.lineTo(p[i]!, p[i + 1]!);
+    ctx.closePath();
+    ctx.lineWidth = 1.5 / a.scale;
+    ctx.setLineDash([5 / a.scale, 4 / a.scale]);
+    ctx.strokeStyle = INK_RGB.black;
+    ctx.stroke();
+    ctx.setLineDash([]);
   }
 
   /** Record a raw sample and draw its capsule on the live canvas. */

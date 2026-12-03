@@ -1,8 +1,10 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { memo, useEffect, useLayoutEffect, useReducer, useRef, useState, type RefObject } from 'react';
 import type { RenderTask } from 'pdfjs-dist';
 import { DeskGestures, type ZoomAnchor } from './ink/gestures.ts';
 import { InkInput, type InkSettings } from './ink/input.ts';
 import { sizeCanvas } from './ink/render.ts';
+import { SelectionBox, type Selection } from './ink/Selection.tsx';
+import { boundsOf, type Box } from './ink/shapes.ts';
 import { LatencyStats } from './ink/stats.ts';
 import type { InkStore } from './ink/store.ts';
 import type { LoadedPdf, PageSize, PDFDocumentProxy } from './pdf.ts';
@@ -104,10 +106,24 @@ export function Viewer(props: Props) {
   const inputRef = useRef<InkInput | null>(null);
   const [near, setNear] = useState<ReadonlySet<number>>(() => new Set());
 
+  // The lasso's selection, kept to strokes that still exist (others may erase them).
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const [, storeChanged] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => store.subscribe(storeChanged), [store]);
+  const live = selection ? selection.ids.filter((id) => store.get(id)) : [];
+  const selBox: Box | null = live.length ? boundsOf(live.map((id) => store.get(id)!)) : null;
+  useEffect(() => {
+    if (selection && live.length === 0) setSelection(null);
+  });
+  useEffect(() => {
+    if (settings.tool !== 'lasso') setSelection(null);
+  }, [settings.tool]);
+
   // The pen path lives outside React.
   useEffect(() => {
     if (readOnly) return;
     const input = new InkInput(deskRef.current!, store, new LatencyStats(() => statsRef?.current ?? null));
+    input.onLasso = (page, ids) => setSelection(ids.length ? { page, ids } : null);
     inputRef.current = input;
     return () => {
       input.destroy();
@@ -131,7 +147,7 @@ export function Viewer(props: Props) {
   // The pin tool: a tap (pen, mouse or finger) on a page places a pin.
   const onDeskClick = (e: React.MouseEvent) => {
     const el = (e.target as Element).closest<HTMLElement>('[data-page]');
-    if (!el || (e.target as Element).closest('.pin, .region-mark')) return;
+    if (!el || (e.target as Element).closest('.pin, .region-mark, .lasso-box, .lasso-bar')) return;
     const r = el.getBoundingClientRect();
     const k = Number(el.dataset.scale);
     const page = Number(el.dataset.page);
@@ -223,6 +239,19 @@ export function Viewer(props: Props) {
           marks={regionMarks?.filter((m) => m.page === i)}
           band={band?.filter((b) => b.page === i)}
           onMarkMove={readOnly ? undefined : onMarkMove}
+          selection={
+            selection && selBox && selection.page === i && !readOnly ? (
+              <SelectionBox
+                key={live.join()}
+                store={store}
+                ids={live}
+                box={selBox}
+                pageScale={scale}
+                onMoved={(ids) => setSelection({ page: i, ids })}
+                onDone={() => setSelection(null)}
+              />
+            ) : null
+          }
         />
       ))}
       </div>
@@ -248,10 +277,12 @@ type PageProps = {
   marks?: RegionMark[];
   band?: BandSegment[];
   onMarkMove?: (problemId: string, page: number, y: number) => void;
+  /** The lasso selection, when it is on this page. */
+  selection?: React.ReactNode;
 };
 
 const PageView = memo(function PageView(props: PageProps) {
-  const { doc, index, count, size, scale, near, store, pins, onPinClick, marks, band, onMarkMove } = props;
+  const { doc, index, count, size, scale, near, store, pins, onPinClick, marks, band, onMarkMove, selection } = props;
   const pdfCanvas = useRef<HTMLCanvasElement>(null);
   const inkCanvas = useRef<HTMLCanvasElement>(null);
   const w = Math.round(size.width * scale);
@@ -313,6 +344,7 @@ const PageView = memo(function PageView(props: PageProps) {
         {marks?.map((m) => (
           <RegionMarker key={m.problemId} mark={m} pageScale={pageScale} pageHeight={size.height} page={index} onMove={onMarkMove} />
         ))}
+        {selection}
         {pins?.map((p) => (
           <button
             key={p.id}

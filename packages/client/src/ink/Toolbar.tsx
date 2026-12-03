@@ -22,7 +22,7 @@ export function PenToolbar(props: {
   const { settings, setSettings, store, zoom } = props;
   const setTool = (tool: Tool) => setSettings((s) => ({ ...s, tool }));
   const setColor = (color: PenColor) =>
-    setSettings((s) => ({ ...s, color, tool: s.tool === 'eraser' || s.tool === 'pin' ? 'pen' : s.tool }));
+    setSettings((s) => ({ ...s, color, tool: s.tool === 'eraser' || s.tool === 'pin' || s.tool === 'lasso' ? 'pen' : s.tool }));
   const setSize = (size: Size) => setSettings((s) => ({ ...s, size }));
 
   return (
@@ -35,6 +35,9 @@ export function PenToolbar(props: {
       </ToolBtn>
       <ToolBtn label="Stroke eraser (E)" active={settings.tool === 'eraser'} onClick={() => setTool('eraser')}>
         <EraserIcon />
+      </ToolBtn>
+      <ToolBtn label="Lasso: select ink to move, recolour or delete (L)" active={settings.tool === 'lasso'} onClick={() => setTool('lasso')}>
+        <LassoIcon />
       </ToolBtn>
       {props.pin && (
         <ToolBtn label="Add a pinned note (N)" active={settings.tool === 'pin'} onClick={() => setTool('pin')}>
@@ -78,7 +81,7 @@ export function PenToolbar(props: {
   );
 }
 
-/** P, H, E, N switch tools; ⌘Z / ⇧⌘Z undo and redo ink. Ignored while typing. */
+/** P, H, E, L, N switch tools; ⌘Z / ⇧⌘Z undo and redo ink. Ignored while typing. */
 export function usePenShortcuts(store: InkStore | null, setSettings: Dispatch<SetStateAction<InkSettings>>, pin = false) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -93,6 +96,7 @@ export function usePenShortcuts(store: InkStore | null, setSettings: Dispatch<Se
       } else if (!mod && e.key === 'p') tool('pen');
       else if (!mod && e.key === 'h') tool('highlighter');
       else if (!mod && e.key === 'e') tool('eraser');
+      else if (!mod && e.key === 'l') tool('lasso');
       else if (!mod && e.key === 'n' && pin) tool('pin');
     };
     window.addEventListener('keydown', onKey);
@@ -133,6 +137,12 @@ const EraserIcon = () => (
   <svg {...svg}>
     <path d="M8 20h12" />
     <path d="M4 15L14 5l5 5-9 9H8l-4-4z" />
+  </svg>
+);
+const LassoIcon = () => (
+  <svg {...svg}>
+    <ellipse cx="12" cy="10" rx="8" ry="5.5" strokeDasharray="3 2.5" />
+    <path d="M7 14.5c-1 2 0 4 2 4.5" />
   </svg>
 );
 const PinIcon = () => (

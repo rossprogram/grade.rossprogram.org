@@ -94,3 +94,31 @@ describe('hitTest', () => {
     expect(alice.hitTest(1, 100.5, 100.5, 2)).toHaveLength(0);
   });
 });
+
+describe('lasso edits', () => {
+  it('moving another grader’s strokes makes copies that are mine, and one undo puts them back', () => {
+    const { b, alice, bob } = twoGraders();
+    draw(bob, stroke('bob', 10));
+    draw(alice, stroke('alice', 50));
+    const ids = alice.lassoed(0, [0, 0, 100, 0, 100, 100, 0, 100]);
+    expect(ids).toHaveLength(2);
+    const moved = alice.replace(ids, (s) => ({ points: s.points.map((v, i) => (i % 3 === 0 ? v + 5 : v)) }));
+    expect(moved.map((id) => alice.get(id)!.author)).toEqual(['alice', 'alice']);
+    expect(authors(b)).toEqual(['alice', 'alice']); // synced
+    alice.undo.undo();
+    expect([...alice.strokes.values()].map((s) => s.points[0]).sort((x, y) => x! - y!)).toEqual([10, 50]);
+    expect(authors(b)).toEqual(['alice', 'bob']);
+  });
+
+  it('a recolour is one undo step and leaves strokes outside the lasso alone', () => {
+    const { alice } = twoGraders();
+    draw(alice, stroke('alice', 10));
+    draw(alice, stroke('alice', 300));
+    const [id] = alice.lassoed(0, [0, 0, 100, 0, 100, 100, 0, 100]);
+    alice.replace([id!], () => ({ color: 'orange' }));
+    expect([...alice.strokes.values()].map((s) => s.color).sort()).toEqual(['orange', 'purple']);
+    alice.undo.undo();
+    expect([...alice.strokes.values()].map((s) => s.color)).toEqual(['purple', 'purple']);
+    expect(alice.size).toBe(2);
+  });
+});

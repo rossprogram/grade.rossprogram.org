@@ -1,6 +1,7 @@
 import * as Y from 'yjs';
 import { strokesOf, type Stroke } from '@grade/shared';
 import { fillStroke, strokePath } from './render.ts';
+import { isLassoed } from './shapes.ts';
 
 /** A page's committed-ink canvas, registered while the page is near the viewport. */
 type Surface = { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; scale: number; ratio: number };
@@ -29,6 +30,8 @@ export class InkStore {
   private boxes = new Map<string, Box>();
   private surfaces = new Map<number, Surface>();
   private listeners = new Set<() => void>();
+  /** Strokes left off the page canvas while a selection is dragged (it draws them itself). */
+  private hidden = new Set<string>();
 
   constructor(
     readonly doc: Y.Doc,
@@ -61,6 +64,47 @@ export class InkStore {
     this.doc.transact(() => {
       for (const id of ids) this.strokes.delete(id);
     }, this.origin);
+  }
+
+  /** Strokes on `page` inside a lasso loop (flat [x, y, ...] in PDF points). */
+  lassoed(page: number, poly: readonly number[]): string[] {
+    return [...(this.byPage.get(page) ?? new Map<string, Stroke>()).entries()].filter(([, s]) => isLassoed(s, poly)).map(([id]) => id);
+  }
+
+  get(id: string): Stroke | undefined {
+    return this.strokes.get(id);
+  }
+
+  /**
+   * Replace strokes with changed copies (moved, recoloured), in one undo step.
+   * Strokes are immutable and every new one is the writer's (the server's
+   * rule), so copies are by this person. Returns the copies' ids, in order.
+   */
+  replace(ids: readonly string[], change: (s: Stroke) => Partial<Pick<Stroke, 'points' | 'color'>>): string[] {
+    const out: string[] = [];
+    this.undo.stopCapturing();
+    this.doc.transact(() => {
+      for (const id of ids) {
+        const s = this.strokes.get(id);
+        if (!s) continue;
+        const next = newId();
+        this.strokes.delete(id);
+        this.strokes.set(next, { ...s, ...change(s), author: this.author });
+        out.push(next);
+      }
+    }, this.origin);
+    this.undo.stopCapturing();
+    return out;
+  }
+
+  setHidden(ids: Iterable<string>) {
+    const pages = new Set<number>();
+    for (const id of [...this.hidden, ...ids]) {
+      const s = this.strokes.get(id);
+      if (s) pages.add(s.page);
+    }
+    this.hidden = new Set(ids);
+    for (const p of pages) this.redraw(p);
   }
 
   clearPage(page: number) {
@@ -121,7 +165,7 @@ export class InkStore {
     const list = [...(this.byPage.get(page) ?? new Map()).entries()].sort(
       ([, a], [, b]) => rank(a) - rank(b) || a.at - b.at,
     );
-    for (const [id, s] of list) fillStroke(ctx, s, this.pathFor(id, s));
+    for (const [id, s] of list) if (!this.hidden.has(id)) fillStroke(ctx, s, this.pathFor(id, s));
   }
 
   private setTransform(surf: Surface) {
@@ -129,7 +173,7 @@ export class InkStore {
     surf.ctx.setTransform(k, 0, 0, k, 0, 0);
   }
 
-  private pathFor(id: string, s: Stroke): Path2D {
+  pathFor(id: string, s: Stroke): Path2D {
     let p = this.paths.get(id);
     if (!p) {
       p = strokePath(s);
