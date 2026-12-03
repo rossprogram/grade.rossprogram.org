@@ -9,7 +9,8 @@
     "deploy": "cdk deploy",
     "typecheck": "tsc --noEmit",
     "deploy-app": "node deploy-app.ts",
-    "remote": "node remote.ts"
+    "remote": "node remote.ts",
+    "smoke": "node smoke.ts"
   },
   "devDependencies": {
     "@aws-sdk/client-cloudformation": "^3.1184.0",

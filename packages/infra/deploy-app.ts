@@ -9,6 +9,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { smoke } from './smoke.ts';
 import { outputs, REGION, runOnHost } from './ssm.ts';
 
 const root = new URL('../../', import.meta.url).pathname;
@@ -67,4 +68,9 @@ ls -1dt /opt/grade/releases/* | tail -n +6 | xargs -r rm -rf
 `;
 console.log('installing on the host…');
 console.log(await runOnHost(out.InstanceId!, script, `deploy ${release}`));
+console.log('smoke test…');
+if (!(await smoke())) {
+  console.error(`release ${release} is live but the smoke test failed (above)`);
+  process.exit(1);
+}
 console.log(`done: https://grade.rossprogram.org (${release})`);
