@@ -8,7 +8,8 @@ import { loadConfig } from '@grade/server/config.ts';
 // collide with each other or with the dev seed.
 
 const config = loadConfig();
-export const db = new pg.Pool({ connectionString: config.databaseUrl, max: 2 });
+// Shared by every spec file in the run, so none of them closes it; idle connections let the process exit.
+export const db = new pg.Pool({ connectionString: config.databaseUrl, max: 2, allowExitOnIdle: true });
 
 export type World = Awaited<ReturnType<typeof createWorld>>;
 

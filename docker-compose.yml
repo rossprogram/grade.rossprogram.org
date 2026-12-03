@@ -24,6 +24,12 @@ services:
     platform: linux/amd64
     profiles: [tex]
     ports: ["127.0.0.1:9001:8080"]
+    # Lambda's runtime emulator runs one compile at a time and exits if a second
+    # arrives mid-compile, so restart it; the worker's local client also queues requests.
+    restart: unless-stopped
+    environment:
+      COMPILE_TIMEOUT_MS: "8000" # short, so image.test.mjs's runaway compile ends in time
+      AWS_SECRET_ACCESS_KEY: canary-not-a-secret # image.test.mjs checks this never reaches TeX
 volumes:
   db:
   s3:

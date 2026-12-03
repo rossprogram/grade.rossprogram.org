@@ -37,13 +37,23 @@ export class LambdaTexCompiler implements TexCompiler {
   }
 }
 
-/** The image run locally: `npm -w @grade/tex-lambda run run:local`. */
+/**
+ * The image run locally (docker compose --profile tex up -d). Lambda's
+ * runtime emulator handles one invocation at a time and exits if a second
+ * arrives mid-compile, so requests are queued here.
+ */
 export class LocalTexCompiler implements TexCompiler {
   private readonly url: string;
+  private queue: Promise<unknown> = Promise.resolve();
   constructor(url: string) {
     this.url = url;
   }
-  async compile(source: Uint8Array): Promise<CompileResult> {
+  compile(source: Uint8Array): Promise<CompileResult> {
+    const next = this.queue.then(() => this.send(source));
+    this.queue = next.catch(() => {});
+    return next;
+  }
+  private async send(source: Uint8Array): Promise<CompileResult> {
     const r = await fetch(this.url, { method: 'POST', body: JSON.stringify({ source: Buffer.from(source).toString('base64') }) });
     if (!r.ok) throw new Error(`compiler failed: HTTP ${r.status}`);
     return decode((await r.json()) as Wire);

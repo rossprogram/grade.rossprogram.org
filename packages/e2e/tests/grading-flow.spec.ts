@@ -10,9 +10,6 @@ let world: World;
 test.beforeAll(async () => {
   world = await createWorld();
 });
-test.afterAll(async () => {
-  await db.end();
-});
 
 test('submit, grade, return, read, live edit', async ({ browser }) => {
   const studentCtx = await browser.newContext();

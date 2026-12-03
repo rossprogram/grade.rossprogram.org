@@ -134,3 +134,26 @@ describe('TeX problem sets', () => {
     expect((await ps())!.problem_set_state).toBe('compiling');
   });
 });
+
+describe('the local compiler', () => {
+  it('sends one compile at a time (the emulator can’t take two)', async () => {
+    const { LocalTexCompiler } = await import('../src/texCompiler.ts');
+    let inFlight = 0;
+    let most = 0;
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      inFlight++;
+      most = Math.max(most, inFlight);
+      await new Promise((r) => setTimeout(r, 30));
+      inFlight--;
+      return new Response(JSON.stringify({ ok: false, log: 'x', engine: 'pdflatex' }));
+    }) as typeof fetch;
+    try {
+      const c = new LocalTexCompiler('http://compiler.test');
+      await Promise.all([1, 2, 3].map(() => c.compile(new Uint8Array([1]))));
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    expect(most).toBe(1);
+  });
+});

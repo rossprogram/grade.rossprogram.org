@@ -1,7 +1,7 @@
 // Tests against the built image under Lambda's runtime emulator. Skipped
 // unless it is running:
 //   npm run build:image
-//   docker run --rm -p 127.0.0.1:9001:8080 -e COMPILE_TIMEOUT_MS=8000 -e AWS_SECRET_ACCESS_KEY=canary-not-a-secret grade-tex:latest
+//   docker compose --profile tex up -d     (sets the short time limit and the canary these tests need)
 import { describe, expect, it } from 'vitest';
 
 const URL_ = process.env.TEX_LOCAL_URL ?? 'http://127.0.0.1:9001/2015-03-31/functions/function/invocations';

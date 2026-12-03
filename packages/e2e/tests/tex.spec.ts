@@ -23,9 +23,6 @@ let world: World;
 test.beforeAll(async () => {
   world = await createWorld();
 });
-test.afterAll(async () => {
-  await db.end();
-});
 
 test.describe('TeX', () => {
   test.skip(!compilerUp, 'TeX compiler not running (docker compose --profile tex up -d)');
