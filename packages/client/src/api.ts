@@ -87,7 +87,15 @@ export type Submission = {
 export type Problem = { id: string; position: number; label: string };
 
 export type AssignmentDetail = {
-  assignment: { id: string; title: string; dueAt: string; courseId: string; courseTitle: string; hasProblemSet: boolean };
+  assignment: {
+    id: string;
+    title: string;
+    dueAt: string;
+    courseId: string;
+    courseTitle: string;
+    macroPreamble: string;
+    hasProblemSet: boolean;
+  };
   problems: Problem[];
   role: Role | null;
   superuser: boolean;
@@ -109,3 +117,17 @@ export type AssignmentRow = {
 export type RosterEntry = { personId: string; email: string; name: string; role: Role };
 
 export const isStaffRole = (role: Role | null, superuser: boolean) => superuser || role === 'instructor' || role === 'grader';
+
+export type FeedbackNote = {
+  id: string;
+  anchorKind: 'submission' | 'problem' | 'point';
+  problemId: string | null;
+  page: number | null;
+  x: number | null;
+  y: number | null;
+  body: string;
+  createdAt: string;
+  authorName: string | null;
+};
+
+export type Feedback = { returnedAt: string | null; notes: FeedbackNote[]; reviewed: string[] };

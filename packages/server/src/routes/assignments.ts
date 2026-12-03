@@ -110,7 +110,7 @@ export function assignmentRoutes({ db, storage, config }: Deps) {
       const assignment = await one(
         db,
         `select a.id, a.title, a.due_at as "dueAt", a.course_id as "courseId", c.title as "courseTitle",
-                a.problem_set_key is not null as "hasProblemSet"
+                c.macro_preamble as "macroPreamble", a.problem_set_key is not null as "hasProblemSet"
            from assignment a join course c on c.id = a.course_id where a.id = $1`,
         [assignmentId],
       );

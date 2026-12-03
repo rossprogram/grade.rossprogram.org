@@ -199,8 +199,13 @@ type Stroke = {
 type Anchor =
   | { kind: 'submission' }
   | { kind: 'problem'; problemId: string }
-  | { kind: 'point'; page: number; x: number; y: number };
+  | { kind: 'point'; page: number; x: number; y: number; problemId?: string };
 ```
+
+**(new)** A point anchor records the problem the grader was on when pinning,
+so the student sees a pinned note under that problem and its square turns
+purple. Before problem splitting exists (step 5) this is the only way to tie a
+pin to a problem.
 
 Design points:
 
@@ -222,17 +227,31 @@ many submissions, and students must not be able to influence them.
 
 ### 4.2 Sync and persistence
 
-- The client opens `wss://…/layers/:id`. The server authenticates the cookie,
+- The client opens `wss://…/api/submissions/:id/layer` (the layer is found
+  or created from the submission). The server authenticates the cookie,
   runs `canReadFeedback`, and marks the connection read-write (staff) or
   read-only (student). Updates arriving on a read-only connection are dropped
   and the socket is closed.
 - The server validates each incoming update against the schema above before
   applying it: `author` must equal the connection's person, stroke point
   arrays have a length cap, and note bodies have a size cap. Yjs itself trusts
-  clients, so this check is what makes authorship meaningful.
+  clients, so this check is what makes authorship meaningful. **(new)** The
+  check applies the update to a throwaway copy of the document and inspects
+  every type the transaction changed: strokes may only be added (in the
+  writer's name) or deleted; a note is created in the writer's name, after
+  which only its anchor and text may change; review marks name a known problem
+  and the writer; any other change, or an update depending on state the server
+  lacks, closes the socket with code 4400. Copying costs O(document) per
+  update, which is fine at this scale; a structural decoder can replace it if
+  documents grow large.
+- **(new)** Messages that arrive while the server is still checking access and
+  loading the document are buffered, since clients send sync step 1 the
+  moment the socket opens. The upgrade itself is subject to the same Origin
+  check as mutations.
 - Each accepted update is appended to `ydoc_update`. A document is loaded from
   the latest snapshot plus later updates, and compacted into a new snapshot
-  when the last connection closes or after a few hundred updates.
+  when the last connection closes or after a few hundred updates. There is one
+  snapshot row per layer.
 - "Edits after return show live" falls out of this: a student viewing a
   returned layer is simply a read-only peer.
 
@@ -240,9 +259,11 @@ many submissions, and students must not be able to influence them.
 
 Queries such as the progress grid, the student's problem squares and the
 comment bank must not load Yjs documents. After a layer has been quiet for a
-few seconds, and always when it is returned, the web process queues a
-`project-layer` job that rewrites the `note` and `problem_review` rows for
-that layer from the document and updates `last_edit_at`.
+few seconds, and always when it is returned or unloaded, the `note` and
+`problem_review` rows for that layer are rewritten from the document.
+**(new)** The web process does this itself rather than queueing a job: it
+already holds the document in memory, and the rewrite is a few statements.
+`last_edit_at` is stamped on accepted writes (at most every few seconds).
 
 The Yjs document is authoritative; the projection is disposable and can be
 rebuilt for every layer by one script.
@@ -256,7 +277,10 @@ rebuilt for every layer by one script.
   claim is only a label in the queue; it never restricts editing.
 - **Reviewed marks:** the client sets `reviews[problemId]` when the grader
   navigates past a problem. Returning sets it, server-side, for every problem
-  not yet marked.
+  not yet marked. **(new)** In the grading view the mark is set by "Mark
+  reviewed →", which also moves to the next problem; jumping to a problem by
+  its square does not mark the one left, so browsing never marks work as read.
+  A mark can be removed.
 - **Return** is `POST /submissions/:id/return`: one transaction that sets
   `returned_at`, fills reviews, forces a projection, and queues the email.
   "Return all" runs the same operation for every drafted layer of an

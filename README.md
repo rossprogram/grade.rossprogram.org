@@ -9,7 +9,8 @@ product and [ARCHITECTURE.md](ARCHITECTURE.md) for the design.
 |---|---|
 | 1. Pen and PDF spike | Done; awaiting measurements on a real iPad (`/spike`) |
 | 2. Login, courses and roster, assignments, submit, download, bulk export | Done |
-| 3. Notes, realtime, reviewed marks, return, student view | Next |
+| 3. Notes, realtime, reviewed marks, return, student view | Done |
+| 4. TeX compilation on Lambda | Next |
 
 ## Layout
 
@@ -18,7 +19,7 @@ packages/
   shared/   Yjs feedback-layer schema and validator
   server/   Fastify web process: API, auth, migrations (src/, migrations/, test/)
   worker/   pg-boss job handlers (process-submission, send-email)
-  client/   React app; the pen spike lives at /spike
+  client/   React app: grading view at /grade/:submission; the pen spike at /spike
 ```
 
 ## Development

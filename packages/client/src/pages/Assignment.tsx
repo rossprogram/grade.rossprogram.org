@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState, type DragEvent, type SubmitEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent, type SubmitEvent } from 'react';
 import { Link, useParams } from 'react-router';
-import { isStaffRole, patch, post, useApi, type AssignmentDetail, type Submission } from '../api.ts';
+import { isStaffRole, patch, post, useApi, type AssignmentDetail, type Feedback, type Submission } from '../api.ts';
 import { bytes, day, dayTime, plural, short, toLocalInput } from '../format.ts';
 import { kindOf, submitFile, uploadProblemSet } from '../upload.ts';
 import { ErrorText, Page } from '../ui/Layout.tsx';
 import { useReadOnly } from '../ui/session.tsx';
 import { labelsFrom, ProblemLabels } from './ProblemLabels.tsx';
+import { FeedbackList, ProblemSquares } from './StudentFeedback.tsx';
+import { macrosFromPreamble } from '../tex.ts';
 
 export function Assignment() {
   const { assignmentId } = useParams();
@@ -48,6 +50,13 @@ function StudentView({ d, reload }: { d: AssignmentDetail; reload: () => void })
   const a = d.assignment;
   const versions = d.versions ?? [];
   const latest = versions[0];
+  // Feedback shown: the latest returned version, or one the student picks.
+  const [picked, setPicked] = useState<string | null>(null);
+  const shown = versions.find((v) => v.id === picked) ?? versions.find((v) => v.returnedAt);
+  const feedback = useApi<Feedback>(shown ? `/api/submissions/${shown.id}/feedback` : null);
+  const macros = useMemo(() => macrosFromPreamble(a.macroPreamble), [a.macroPreamble]);
+  const waiting = latest && !latest.returnedAt && shown && shown.id !== latest.id;
+
   return (
     <>
       <section className="hero">
@@ -56,48 +65,58 @@ function StudentView({ d, reload }: { d: AssignmentDetail; reload: () => void })
           <p className="muted">
             Due {dayTime(a.dueAt)}
             {latest && ` · you submitted ${day(latest.submittedAt)}`}
+            {shown?.returnedAt && ` · feedback returned ${day(shown.returnedAt)}`}
             {d.assignment.hasProblemSet && ' · '}
             <ProblemSetLink d={d} />
           </p>
         </div>
-        {d.problems.length > 0 && (
-          <div className="stack tight">
-            <nav aria-label="Problems" className="squares big">
-              {d.problems.map((p) => (
-                <span key={p.id} className="square" aria-label={`Problem ${p.label}, no feedback yet`}>
-                  {p.label}
-                </span>
-              ))}
-            </nav>
-            <p className="hint">Squares fill in when course staff return feedback.</p>
-          </div>
-        )}
+        {d.problems.length > 0 && <ProblemSquares problems={d.problems} squares={shown?.squares ?? null} />}
       </section>
 
       <div className="two-col">
-        <section className="main-col">
-          <div className="section-label">Your submissions</div>
-          {versions.length === 0 ? (
-            <p className="muted pad">Nothing submitted yet.</p>
-          ) : (
-            <ol className="rows">
-              {versions.map((s) => (
-                <li key={s.id} className="row-item">
-                  <span className="row-title">Version {s.version}</span>
-                  <span className="muted">
-                    {s.originalName} · {bytes(s.byteSize)}
-                    {s.pageCount !== null && ` · ${plural(s.pageCount, 'page')}`}
-                  </span>
-                  <span className="row-status">
-                    {dayTime(s.submittedAt)}
-                    {s.late && <span className="badge">Late</span>}
-                  </span>
-                  <SubmissionState s={s} student />
-                  <FileLinks s={s} />
-                </li>
-              ))}
-            </ol>
+        <section className="main-col stack">
+          {waiting && <p className="muted">Feedback on version {latest!.version} isn’t back yet. Below is the feedback on version {shown!.version}.</p>}
+          {shown && feedback.data && (
+            <FeedbackList
+              version={shown}
+              feedback={feedback.data}
+              problems={d.problems}
+              macros={macros}
+              pagesHref={`/a/${a.id}/pages/${shown.id}`}
+            />
           )}
+          <div>
+            <div className="section-label">Your submissions</div>
+            {versions.length === 0 ? (
+              <p className="muted pad">Nothing submitted yet.</p>
+            ) : (
+              <ol className="rows">
+                {versions.map((s) => (
+                  <li key={s.id} className="row-item">
+                    <span className="row-title">Version {s.version}</span>
+                    <span className="muted">
+                      {s.originalName} · {bytes(s.byteSize)}
+                      {s.pageCount !== null && ` · ${plural(s.pageCount, 'page')}`}
+                    </span>
+                    <span className="row-status">
+                      {dayTime(s.submittedAt)}
+                      {s.late && <span className="badge">Late</span>}
+                    </span>
+                    <SubmissionState s={s} student />
+                    <span className="row compact">
+                      <FileLinks s={s} />
+                      {s.returnedAt && s.id !== shown?.id && (
+                        <button className="link" onClick={() => setPicked(s.id)}>
+                          Feedback
+                        </button>
+                      )}
+                      {s.returnedAt && s.id === shown?.id && <span className="state-tag returned">Feedback shown</span>}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
         </section>
         <aside className="side-col">
           <SubmitBox assignmentId={a.id} again={versions.length > 0} maxBytes={d.maxUploadBytes} onDone={reload} />

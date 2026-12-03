@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { defaultKeymap } from '@codemirror/commands';
 import { EditorState } from '@codemirror/state';
 import { EditorView, keymap, placeholder } from '@codemirror/view';
 import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next';
 import type { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
-import { renderTeX, type Macros } from '../tex.ts';
+import type { Macros } from '../tex.ts';
+import { TeX } from '../ui/TeX.tsx';
 
 /**
  * TeX source bound to the note's shared Y.Text, so two staff can edit the same
@@ -54,10 +55,4 @@ export function RenderedNote({ text, macros }: { text: Y.Text; macros: Macros })
     return () => text.unobserve(fn);
   }, [text]);
   return <TeX src={src} macros={macros} />;
-}
-
-export function TeX({ src, macros, className = 'rendered' }: { src: string; macros: Macros; className?: string }) {
-  const html = useMemo(() => renderTeX(src, macros), [src, macros]);
-  if (!src.trim()) return null;
-  return <div className={className} dangerouslySetInnerHTML={{ __html: html }} />;
 }
