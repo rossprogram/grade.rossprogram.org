@@ -20,10 +20,13 @@ export type WriteContext = {
  *    this person; deleting anyone's stroke is allowed (eraser, undo).
  *  - notes: a new note must be authored by this person with a valid anchor;
  *    an existing note may have its anchor moved and its body edited by any
- *    staff member, but never its author or creation time.
+ *    staff member, but never its author or creation time. Bodies are plain text.
  *  - reviews: keyed by a problem of this assignment, marked by this person.
  *  - nothing else.
  */
+/** Note bodies are plain text: no formatting attributes, no embedded objects or types. */
+const isPlainText = (t: Y.Text) => t.toDelta().every((op: { insert: unknown; attributes?: unknown }) => typeof op.insert === 'string' && !op.attributes);
+
 export function checkUpdate(doc: Y.Doc, update: Uint8Array, ctx: WriteContext): string | null {
   const clone = new Y.Doc();
   Y.applyUpdate(clone, Y.encodeStateAsUpdate(doc));
@@ -49,6 +52,7 @@ export function checkUpdate(doc: Y.Doc, update: Uint8Array, ctx: WriteContext): 
     const body = m.get('body');
     if (!(body instanceof Y.Text)) return fail('note body must be text');
     if (body.length > MAX_NOTE_BODY) return fail('note is too long');
+    if (!isPlainText(body)) return fail('note body must be plain text');
   };
 
   clone.on('afterTransaction', (tr: Y.Transaction) => {
@@ -85,6 +89,7 @@ export function checkUpdate(doc: Y.Doc, update: Uint8Array, ctx: WriteContext): 
         checkNoteMap(type, false);
       } else if (type instanceof Y.Text && type._item?.parent instanceof Y.Map && ((type._item.parent as Y.Map<unknown>)._item?.parent as unknown) === notes) {
         if (type.length > MAX_NOTE_BODY) fail('note is too long');
+        else if (!isPlainText(type)) fail('note body must be plain text');
       } else {
         fail('unexpected change');
       }

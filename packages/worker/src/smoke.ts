@@ -40,7 +40,8 @@ await check('database: every migration applied', async () => {
 const storage = new S3Storage(config.s3);
 const origin = config.publicUrl;
 await check('storage: presigned upload, size limit, CORS, download', async () => {
-  const key = `smoke/${randomUUID()}.txt`;
+  const dir = `smoke/${randomUUID()}/`;
+  const key = `${dir}file.txt`;
   const body = new TextEncoder().encode(`smoke ${new Date().toISOString()}`);
   const url = await storage.presignPut(key, { contentType: 'text/plain', contentLength: body.length });
   try {
@@ -55,7 +56,10 @@ await check('storage: presigned upload, size limit, CORS, download', async () =>
     assert(!(await pre('https://evil.example')).headers.get('access-control-allow-origin'), 'CORS allows another origin');
     const got = await fetch(await storage.presignGet(key));
     assert((await got.text()) === new TextDecoder().decode(body), 'download differs');
-    return 'ok';
+    // As the retention job deletes a course's files.
+    assert((await storage.deletePrefix(dir)) === 1, 'delete by prefix missed the file');
+    assert((await storage.head(key)) === null, 'file still there after deleting');
+    return 'ok, deleted';
   } finally {
     await new S3Client({ region: config.s3.region }).send(new DeleteObjectCommand({ Bucket: config.s3.bucket, Key: key })).catch(() => {});
   }

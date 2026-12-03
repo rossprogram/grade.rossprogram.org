@@ -36,6 +36,12 @@ export class MemoryStorage implements Storage {
     if (body.buffer.byteLength === 0 && body.length === 0 && body.byteOffset === 0) throw new Error(`put ${key}: empty or detached buffer`);
     this.objects.set(key, body.slice());
   }
+  async deletePrefix(prefix: string) {
+    if (!prefix.endsWith('/') || prefix.length < 3) throw new Error(`refusing to delete prefix ${prefix}`);
+    const keys = [...this.objects.keys()].filter((k) => k.startsWith(prefix));
+    for (const k of keys) this.objects.delete(k);
+    return keys.length;
+  }
 }
 
 export class RecordingMailer implements Mailer {

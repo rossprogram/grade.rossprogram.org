@@ -181,6 +181,8 @@ const Thresholds = z.object({
   notStartedDays: z.number().int().min(0).max(60).optional(),
   draftUntouchedDays: z.number().int().min(0).max(60).optional(),
   aiEnabled: z.boolean().optional(),
+  /** The program's last day (YYYY-MM-DD), or null to use the last due date. */
+  endsOn: z.iso.date().nullable().optional(),
 });
 
 export function progressRoutes({ db }: Deps) {
@@ -278,7 +280,11 @@ export function progressRoutes({ db }: Deps) {
         await many(
           db,
           `select title, macro_preamble as "macroPreamble", not_started_days as "notStartedDays",
-                  draft_untouched_days as "draftUntouchedDays", ai_enabled as "aiEnabled" from course where id = $1`,
+                  draft_untouched_days as "draftUntouchedDays", ai_enabled as "aiEnabled",
+                  to_char(ends_on, 'YYYY-MM-DD') as "endsOn", to_char(course_ends_on(id), 'YYYY-MM-DD') as "effectiveEndsOn",
+                  to_char(course_ends_on(id) + interval '12 months', 'YYYY-MM-DD') as "accessEndsOn",
+                  to_char(course_ends_on(id) + interval '2 years', 'YYYY-MM-DD') as "deletedOn"
+             from course where id = $1`,
           [a.courseId],
         )
       )[0];
@@ -290,9 +296,10 @@ export function progressRoutes({ db }: Deps) {
       if (body.aiEnabled !== undefined && !a.superuser) throw forbidden('Only the superuser can turn on AI features');
       await db.query(
         `update course set not_started_days = coalesce($2, not_started_days),
-                draft_untouched_days = coalesce($3, draft_untouched_days), ai_enabled = coalesce($4, ai_enabled)
+                draft_untouched_days = coalesce($3, draft_untouched_days), ai_enabled = coalesce($4, ai_enabled),
+                ends_on = case when $5 then $6::date else ends_on end
           where id = $1`,
-        [a.courseId, body.notStartedDays ?? null, body.draftUntouchedDays ?? null, body.aiEnabled ?? null],
+        [a.courseId, body.notStartedDays ?? null, body.draftUntouchedDays ?? null, body.aiEnabled ?? null, body.endsOn !== undefined, body.endsOn ?? null],
       );
       return { ok: true };
     });

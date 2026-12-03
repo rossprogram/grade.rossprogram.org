@@ -39,7 +39,7 @@ export function authRoutes({ db, config, mailer, layers }: Deps) {
       const eligible = await one(
         db,
         `select 1 from person p
-          where p.email = $1 and (p.is_superuser or exists (select 1 from membership m where m.person_id = p.id))`,
+          where p.email = $1 and (p.is_superuser or exists (select 1 from membership m where m.person_id = p.id and course_open(m.course_id)))`,
         [email],
       );
       if (eligible) {
@@ -141,7 +141,7 @@ export function authRoutes({ db, config, mailer, layers }: Deps) {
                left join membership m on m.course_id = c.id and m.person_id = $1
               order by c.created_at desc`
           : `select c.id, c.title, m.role from membership m join course c on c.id = m.course_id
-              where m.person_id = $1 order by c.created_at desc`,
+              where m.person_id = $1 and course_open(c.id) order by c.created_at desc`,
         [p.id],
       );
       const prefs = await one<{ notify_messages: boolean }>(db, 'select notify_messages from person where id = $1', [p.id]);

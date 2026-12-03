@@ -37,7 +37,8 @@ export async function resolveAccess(db: Queryable, person: Person, params: IdPar
     )?.course_id;
   }
   if (!courseId) return null;
-  const m = await one<{ role: Role }>(db, 'select role from membership where course_id = $1 and person_id = $2', [
+  // A membership counts until twelve months after the program ends (retention.ts).
+  const m = await one<{ role: Role }>(db, 'select role from membership where course_id = $1 and person_id = $2 and course_open(course_id)', [
     courseId,
     person.id,
   ]);

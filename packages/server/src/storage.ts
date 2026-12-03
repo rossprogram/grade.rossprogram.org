@@ -1,9 +1,11 @@
 import type { Readable } from 'node:stream';
 import {
   CreateBucketCommand,
+  DeleteObjectsCommand,
   GetObjectCommand,
   HeadBucketCommand,
   HeadObjectCommand,
+  ListObjectsV2Command,
   PutBucketCorsCommand,
   PutObjectCommand,
   S3Client,
@@ -27,6 +29,8 @@ export interface Storage {
   getBytes(key: string): Promise<Uint8Array>;
   getStream(key: string): Promise<Readable>;
   put(key: string, body: Uint8Array, contentType: string): Promise<void>;
+  /** Delete every object under a prefix; returns how many. (Older versions expire on the bucket's lifecycle rule.) */
+  deletePrefix(prefix: string): Promise<number>;
 }
 
 const UPLOAD_TTL_S = 15 * 60;
@@ -52,6 +56,23 @@ export class S3Storage implements Storage {
     this.bucket = cfg.bucket;
     this.client = new S3Client({ ...base, endpoint: cfg.endpoint });
     this.signer = new S3Client({ ...base, endpoint: cfg.publicEndpoint ?? cfg.endpoint });
+  }
+
+  async deletePrefix(prefix: string): Promise<number> {
+    if (!prefix.endsWith('/') || prefix.length < 3) throw new Error(`refusing to delete prefix ${JSON.stringify(prefix)}`);
+    let n = 0;
+    let token: string | undefined;
+    do {
+      const page = await this.client.send(new ListObjectsV2Command({ Bucket: this.bucket, Prefix: prefix, ContinuationToken: token }));
+      const keys = (page.Contents ?? []).map((o) => ({ Key: o.Key! }));
+      if (keys.length) {
+        const r = await this.client.send(new DeleteObjectsCommand({ Bucket: this.bucket, Delete: { Objects: keys, Quiet: true } }));
+        if (r.Errors?.length) throw new Error(`could not delete ${r.Errors.length} objects under ${prefix}: ${r.Errors[0]!.Code}`);
+        n += keys.length;
+      }
+      token = page.IsTruncated ? page.NextContinuationToken : undefined;
+    } while (token);
+    return n;
   }
 
   /** Dev only: create the bucket and allow browser uploads from any origin. */

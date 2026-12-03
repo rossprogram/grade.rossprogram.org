@@ -6,7 +6,19 @@ import { useSession } from '../ui/session.tsx';
 import { TeX } from '../ui/TeX.tsx';
 import { macrosFromPreamble } from '../tex.ts';
 
-type Settings = { title: string; macroPreamble: string; notStartedDays: number; draftUntouchedDays: number; aiEnabled: boolean };
+type Settings = {
+  title: string;
+  macroPreamble: string;
+  notStartedDays: number;
+  draftUntouchedDays: number;
+  aiEnabled: boolean;
+  endsOn: string | null;
+  effectiveEndsOn: string;
+  accessEndsOn: string;
+  deletedOn: string;
+};
+
+const longDate = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
 
 /** Instructor: title, macro preamble, needs-attention thresholds; the superuser also sees the AI switch. */
 export function CourseSettings() {
@@ -32,6 +44,7 @@ export function CourseSettings() {
       await patch(`/api/courses/${courseId}/settings`, {
         notStartedDays: s.notStartedDays,
         draftUntouchedDays: s.draftUntouchedDays,
+        endsOn: s.endsOn || null,
         ...(me.person.isSuperuser ? { aiEnabled: s.aiEnabled } : {}),
       });
       setSaved(true);
@@ -89,6 +102,15 @@ export function CourseSettings() {
             days
           </label>
         </fieldset>
+        <label className="field">
+          <span className="label">Program ends</span>
+          <input type="date" style={{ width: 180 }} value={s.endsOn ?? ''} onChange={(e) => set('endsOn', e.target.value || null)} aria-describedby="ends-hint" />
+          <span className="hint" id="ends-hint">
+            {s.endsOn ? '' : `Not set, so the last due date counts (${longDate(s.effectiveEndsOn)}). `}
+            Students and staff can use this course until {longDate(s.accessEndsOn)}; its work, feedback and messages are deleted on{' '}
+            {longDate(s.deletedOn)}, as the privacy policy says. Dates update after saving.
+          </span>
+        </label>
         {me.person.isSuperuser && (
           <label className="row compact">
             <input type="checkbox" checked={s.aiEnabled} onChange={(e) => set('aiEnabled', e.target.checked)} />
