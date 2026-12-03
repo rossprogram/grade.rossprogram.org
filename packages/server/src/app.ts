@@ -3,20 +3,23 @@ import { resolve } from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
 import cookie from '@fastify/cookie';
 import fastifyStatic from '@fastify/static';
+import websocket from '@fastify/websocket';
 import { idParamsOf, resolveAccess } from './access.ts';
 import { loadSession, SESSION_COOKIE } from './auth.ts';
 import type { Config } from './config.ts';
 import type { Pool } from './db.ts';
 import { forbidden, HttpError, notFound, unauthorized } from './http.ts';
 import type { Jobs } from './jobs.ts';
+import type { LayerHost } from './layers/host.ts';
 import type { Mailer } from './mail.ts';
 import { assignmentRoutes } from './routes/assignments.ts';
 import { authRoutes } from './routes/auth.ts';
 import { courseRoutes } from './routes/courses.ts';
+import { feedbackRoutes } from './routes/feedback.ts';
 import { submissionRoutes } from './routes/submissions.ts';
 import type { Storage } from './storage.ts';
 
-export type Deps = { config: Config; db: Pool; storage: Storage; jobs: Jobs; mailer: Mailer };
+export type Deps = { config: Config; db: Pool; storage: Storage; jobs: Jobs; mailer: Mailer; layers: LayerHost };
 
 /** Routes reachable without a session. */
 const PUBLIC = new Set(['/api/auth/request', '/api/auth/verify', '/api/health']);
@@ -26,6 +29,7 @@ const READ_ONLY_ALLOWED = new Set(['/api/auth/view-as', '/api/auth/logout']);
 export async function buildApp(deps: Deps, opts: { logger?: boolean } = {}): Promise<FastifyInstance> {
   const app = Fastify({ logger: opts.logger ?? false, trustProxy: true, bodyLimit: 1024 * 1024 });
   await app.register(cookie);
+  await app.register(websocket, { options: { maxPayload: 4 * 1024 * 1024 } });
 
   app.decorateRequest('auth', null);
   app.decorateRequest('access', null);
@@ -39,8 +43,9 @@ export async function buildApp(deps: Deps, opts: { logger?: boolean } = {}): Pro
     const path = req.routeOptions.url ?? '';
     if (!path.startsWith('/api/')) return;
     const mutating = req.method !== 'GET' && req.method !== 'HEAD';
-    // Cookie auth + SameSite=Lax, plus an Origin check on every mutation (§3).
-    if (mutating) {
+    // Cookie auth + SameSite=Lax, plus an Origin check on every mutation (§3)
+    // and on WebSocket upgrades, which browsers send cross-site with cookies.
+    if (mutating || req.headers.upgrade?.toLowerCase() === 'websocket') {
       const origin = req.headers.origin;
       if (!origin || new URL(origin).host !== req.headers.host) throw forbidden('Bad origin');
     }
@@ -70,6 +75,7 @@ export async function buildApp(deps: Deps, opts: { logger?: boolean } = {}): Pro
   await app.register(courseRoutes(deps));
   await app.register(assignmentRoutes(deps));
   await app.register(submissionRoutes(deps));
+  await app.register(feedbackRoutes(deps));
 
   // Production: serve the built client, with the SPA's index for unknown paths.
   const dist = deps.config.clientDist && resolve(deps.config.clientDist);

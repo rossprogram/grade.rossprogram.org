@@ -31,10 +31,14 @@ export type Stroke = {
   at: number; // ms since epoch
 };
 
+/**
+ * Where a note is attached. A point (pinned) note also records the problem the
+ * grader was on when pinning, so students see it under that problem **(new)**.
+ */
 export type Anchor =
   | { kind: 'submission' }
   | { kind: 'problem'; problemId: string }
-  | { kind: 'point'; page: number; x: number; y: number };
+  | { kind: 'point'; page: number; x: number; y: number; problemId?: string };
 
 export type Review = { by: string; at: number };
 
@@ -88,4 +92,76 @@ export function validateStroke(v: unknown, opts: { author?: string; pageCount?: 
     if (!isFiniteNumber(pts[i]) || !isFiniteNumber(pts[i + 1]) || !isFiniteNumber(p) || p < 0 || p > 1) return false;
   }
   return true;
+}
+
+// ── Notes ──────────────────────────────────────────────────────────────
+// notes : Y.Map<noteId, Y.Map{ author: string, anchor: Anchor, createdAt: number, body: Y.Text }>
+
+export const NOTE_KEYS = ['author', 'anchor', 'createdAt', 'body'] as const;
+
+export type NoteView = { id: string; author: string; anchor: Anchor; createdAt: number; body: string };
+
+export function validateAnchor(
+  v: unknown,
+  ctx: { problemIds?: ReadonlySet<string>; pageCount?: number | null } = {},
+): v is Anchor {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return false;
+  const a = v as Record<string, unknown>;
+  const knownProblem = (id: unknown) => typeof id === 'string' && (!ctx.problemIds || ctx.problemIds.has(id));
+  switch (a.kind) {
+    case 'submission':
+      return Object.keys(a).length === 1;
+    case 'problem':
+      return Object.keys(a).length === 2 && knownProblem(a.problemId);
+    case 'point': {
+      const keys = Object.keys(a).filter((k) => k !== 'problemId');
+      if (keys.length !== 4 || (a.problemId !== undefined && !knownProblem(a.problemId))) return false;
+      if (!Number.isInteger(a.page) || (a.page as number) < 0) return false;
+      if (ctx.pageCount != null && (a.page as number) >= ctx.pageCount) return false;
+      return isFiniteNumber(a.x) && isFiniteNumber(a.y) && a.x >= 0 && a.y >= 0 && a.x < 20_000 && a.y < 20_000;
+    }
+    default:
+      return false;
+  }
+}
+
+/** Create a note in one transaction. */
+export function addNote(doc: Y.Doc, id: string, note: { author: string; anchor: Anchor; body?: string }, origin?: unknown) {
+  doc.transact(() => {
+    const m = new Y.Map<unknown>();
+    m.set('author', note.author);
+    m.set('anchor', note.anchor);
+    m.set('createdAt', Date.now());
+    m.set('body', new Y.Text(note.body ?? ''));
+    notesOf(doc).set(id, m);
+  }, origin);
+}
+
+export function readNote(id: string, m: Y.Map<unknown>): NoteView | null {
+  const body = m.get('body');
+  const anchor = m.get('anchor') as Anchor | undefined;
+  if (!(body instanceof Y.Text) || !anchor) return null;
+  return {
+    id,
+    author: String(m.get('author') ?? ''),
+    anchor,
+    createdAt: Number(m.get('createdAt') ?? 0),
+    body: body.toString(),
+  };
+}
+
+export function readNotes(doc: Y.Doc): NoteView[] {
+  const out: NoteView[] = [];
+  notesOf(doc).forEach((m, id) => {
+    const n = readNote(id, m);
+    if (n) out.push(n);
+  });
+  return out.sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+}
+
+/** The problem a note counts toward on the student's squares, if any. */
+export function noteProblem(a: Anchor): string | null {
+  if (a.kind === 'problem') return a.problemId;
+  if (a.kind === 'point') return a.problemId ?? null;
+  return null;
 }

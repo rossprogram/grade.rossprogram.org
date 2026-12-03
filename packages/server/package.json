@@ -16,6 +16,7 @@
   "devDependencies": {
     "@types/node": "^26.6.11",
     "@types/pg": "^8.23.1",
+    "@types/ws": "^8.18.2",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   },
@@ -25,11 +26,15 @@
     "@aws-sdk/s3-request-presigner": "^3.1184.0",
     "@fastify/cookie": "^11.1.5",
     "@fastify/static": "^11.0.0",
+    "@fastify/websocket": "^11.3.8",
     "@grade/shared": "*",
     "archiver": "^8.0.0",
     "fastify": "^5.12.8",
+    "lib0": "^0.2.120",
     "pg": "^8.23.1",
     "pg-boss": "^12.40.1",
+    "y-protocols": "^1.0.7",
+    "yjs": "^13.6.33",
     "zod": "^4.6.7"
   }
 }

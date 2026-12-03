@@ -173,10 +173,13 @@ Screen mocks: https://claude.ai/artifact/34wsMWLufDdEVcwtkvnTZ4
 6. Progress grid and needs-attention list.
 7. Comment bank, chat, external-editor endpoints.
 
+## Decided
+
+- Only instructors create problem sets and edit the roster; graders grade.
+- Uploads are capped at 50 MB.
+
 ## Open questions
 
 - Thresholds for "not started" and "draft untouched" in the needs-attention
   list.
-- Whether graders can create assignments and edit the roster, or only
-  instructors.
 - Policy check on sending student work (minors) to the model API.

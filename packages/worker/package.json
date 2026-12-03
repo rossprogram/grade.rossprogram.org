@@ -9,9 +9,10 @@
   },
   "dependencies": {
     "@grade/server": "*",
+    "@grade/shared": "*",
     "pdfjs-dist": "^6.5.438",
     "pg-boss": "^12.40.1",
-    "@grade/shared": "*"
+    "yjs": "^13.6.33"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

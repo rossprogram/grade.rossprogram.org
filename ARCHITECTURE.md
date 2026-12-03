@@ -562,13 +562,13 @@ produces strokes in that shape and everything later depends on it.
 
 ## 12. Open questions
 
+Settled: only instructors create problem sets and edit the roster (routes use
+`instructor(course)`); uploads are capped at 50 MB (`MAX_UPLOAD_MB`).
+
 Carried from PLAN.md:
 
 - Threshold values for "not started" and "draft untouched". The mechanism is
   per-course columns (§8).
-- Whether graders can create assignments and edit the roster. The design
-  routes both through `instructor(course)`; widening to `staff(course)` is a
-  one-line change per route.
 - Policy on sending minors' work to the model API. Handled by the
   `ai_enabled` gate (§5.4) until decided.
 
@@ -579,5 +579,3 @@ Raised by this document:
 - Whether the `feedback.tex` ETag should cover only the file's text, as
   designed, or any change to the layer (§6).
 - Hosting (§9).
-- Upload size cap for scanned PDFs, which also bounds what can be sent to the
-  model for splitting.

@@ -26,6 +26,27 @@ export const SUBMISSION_COLUMNS = `s.id, s.version, s.source_kind as "sourceKind
   s.byte_size as "byteSize", s.page_count as "pageCount", s.processing_state as "processingState",
   s.processing_error as "processingError", s.submitted_at as "submittedAt", s.submitted_at > a.due_at as late`;
 
+/**
+ * A student's own version, with its feedback state once returned: one square
+ * per problem, 'feedback' (a note on it), 'reviewed' (read, no comments) or 'none'.
+ */
+const STUDENT_VERSION_COLUMNS = `${SUBMISSION_COLUMNS},
+  l.returned_at as "returnedAt",
+  case when l.returned_at is null then null else (
+    select json_object_agg(p.id,
+      case when exists (select 1 from note n where n.layer_id = l.id and n.problem_id = p.id and btrim(n.body) <> '') then 'feedback'
+           when exists (select 1 from problem_review r where r.layer_id = l.id and r.problem_id = p.id) then 'reviewed'
+           else 'none' end)
+      from problem p where p.assignment_id = s.assignment_id) end as squares`;
+
+/** Staff only: grading state of a submission's layer, including the stuck reason. */
+const STAFF_LAYER_COLUMN = `(select json_build_object(
+    'state', case when l.returned_at is not null then 'returned' when l.last_edit_at is not null then 'drafted' else 'submitted' end,
+    'returnedAt', l.returned_at,
+    'claimedBy', coalesce(nullif(cb.name, ''), cb.email),
+    'stuck', l.stuck_reason)
+  from feedback_layer l left join person cb on cb.id = l.claimed_by where l.submission_id = s.id) as layer`;
+
 async function setProblems(c: Client, assignmentId: string, labels: string[]) {
   if (new Set(labels).size !== labels.length) throw badRequest('Problem labels must be different');
   // Keep problem ids stable by position: later notes and regions refer to them.
@@ -102,7 +123,8 @@ export function assignmentRoutes({ db, storage, config }: Deps) {
       if (!isStaff(a)) {
         const versions = await many(
           db,
-          `select ${SUBMISSION_COLUMNS} from submission s join assignment a on a.id = s.assignment_id
+          `select ${STUDENT_VERSION_COLUMNS} from submission s join assignment a on a.id = s.assignment_id
+             left join feedback_layer l on l.submission_id = s.id
             where s.assignment_id = $1 and s.student_id = $2 order by s.version desc`,
           [assignmentId, authOf(req).person.id],
         );
@@ -114,7 +136,7 @@ export function assignmentRoutes({ db, storage, config }: Deps) {
         `select p.id as "personId", p.name, p.email,
                 (select count(*) from submission s where s.assignment_id = $1 and s.student_id = p.id)::int as "versionCount",
                 (select row_to_json(x) from (
-                   select ${SUBMISSION_COLUMNS} from submission s join assignment a on a.id = s.assignment_id
+                   select ${SUBMISSION_COLUMNS}, ${STAFF_LAYER_COLUMN} from submission s join assignment a on a.id = s.assignment_id
                     where s.assignment_id = $1 and s.student_id = p.id order by s.version desc limit 1) x) as latest
            from membership m join person p on p.id = m.person_id
           where m.course_id = $2 and m.role = 'student'

@@ -6,6 +6,7 @@ import { loadConfig } from '../src/config.ts';
 import { createPool, one, type Pool } from '../src/db.ts';
 import type { JobName, JobPayloads, Jobs } from '../src/jobs.ts';
 import type { Email, Mailer } from '../src/mail.ts';
+import { LayerHost } from '../src/layers/host.ts';
 import { migrate } from '../src/migrate.ts';
 import type { Storage } from '../src/storage.ts';
 
@@ -68,15 +69,18 @@ export async function setup() {
   const mailer = new RecordingMailer();
   const jobs = new RecordingJobs();
   const config = loadConfig({ DATABASE_URL: url.toString(), NODE_ENV: 'test', MAX_UPLOAD_MB: '1' });
-  const app = await buildApp({ config, db, storage, mailer, jobs });
+  const layers = new LayerHost(db);
+  const app = await buildApp({ config, db, storage, mailer, jobs, layers });
   return {
     app,
     db,
     storage,
     mailer,
     jobs,
+    layers,
     async close() {
       await app.close();
+      await layers.closeAll();
       await db.end();
       await admin.query(`drop database ${name} with (force)`);
       await admin.end();
@@ -86,7 +90,7 @@ export async function setup() {
 
 export type Ctx = Awaited<ReturnType<typeof setup>>;
 
-const ORIGIN = { host: 'grade.test', origin: 'http://grade.test' };
+export const ORIGIN = { host: 'grade.test', origin: 'http://grade.test' };
 
 /** A signed-in (or anonymous) client over app.inject. */
 export class Client {
