@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent, type SubmitEvent } from 'react';
-import { Link, useParams } from 'react-router';
-import { isStaffRole, patch, post, useApi, type AssignmentDetail, type Feedback, type Submission } from '../api.ts';
-import { bytes, day, dayTime, plural, short, toLocalInput } from '../format.ts';
-import { kindOf, submitFile, uploadProblemSet } from '../upload.ts';
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { useParams } from 'react-router';
+import { StaffView } from './Progress.tsx';
+import { isStaffRole, useApi, type AssignmentDetail, type Feedback, type Submission } from '../api.ts';
+import { bytes, day, dayTime, plural } from '../format.ts';
+import { kindOf, submitFile } from '../upload.ts';
 import { ErrorText, Page } from '../ui/Layout.tsx';
 import { useReadOnly } from '../ui/session.tsx';
-import { labelsFrom, ProblemLabels } from './ProblemLabels.tsx';
 import { FeedbackList, ProblemSquares } from './StudentFeedback.tsx';
 import { macrosFromPreamble } from '../tex.ts';
 
@@ -35,7 +35,7 @@ export function Assignment() {
   );
 }
 
-function ProblemSetLink({ d }: { d: AssignmentDetail }) {
+export function ProblemSetLink({ d }: { d: AssignmentDetail }) {
   if (!d.assignment.hasProblemSet) return null;
   return (
     <a href={`/api/assignments/${d.assignment.id}/problem-set`} target="_blank" rel="noreferrer">
@@ -231,201 +231,4 @@ function SubmitBox(props: { assignmentId: string; again: boolean; maxBytes: numb
   );
 }
 
-// ── Staff ───────────────────────────────────────────────────────────────
-
-function StaffView({ d, reload }: { d: AssignmentDetail; reload: () => void }) {
-  const a = d.assignment;
-  const students = d.students ?? [];
-  const submitted = students.filter((s) => s.latest).length;
-  const late = students.filter((s) => s.latest?.late).length;
-  const failed = students.filter((s) => s.latest?.processingState === 'failed').length;
-  const readOnly = useReadOnly();
-  const instructor = (d.superuser || d.role === 'instructor') && !readOnly;
-  const [editing, setEditing] = useState(false);
-  const drafted = students.filter((s) => s.latest?.layer?.state === 'drafted').length;
-  const [returning, setReturning] = useState(false);
-  const [returnError, setReturnError] = useState<Error | null>(null);
-  const returnAll = async () => {
-    setReturning(true);
-    setReturnError(null);
-    try {
-      await post(`/api/assignments/${a.id}/return-all`);
-      reload();
-    } catch (err) {
-      setReturnError(err as Error);
-    } finally {
-      setReturning(false);
-    }
-  };
-
-  return (
-    <>
-      <section className="hero">
-        <div>
-          <h1 className="display xl">{a.title}</h1>
-          <p className="muted">
-            Due {dayTime(a.dueAt)} · {plural(d.problems.length, 'problem')}
-            {a.hasProblemSet && ' · '}
-            <ProblemSetLink d={d} />
-          </p>
-        </div>
-        <div className="stats">
-          <Stat n={submitted} label="submitted" />
-          <Stat n={students.length - submitted} label="not yet" />
-          <Stat n={late} label="late" />
-          {failed > 0 && <Stat n={failed} label="unreadable" />}
-        </div>
-      </section>
-
-      <div className="row toolbar-row">
-        {!readOnly && drafted > 0 && (
-          <button className="button accent" disabled={returning} onClick={returnAll}>
-            Return all drafts ({drafted})
-          </button>
-        )}
-        <a className="button secondary" href={`/api/assignments/${a.id}/export.zip`}>
-          Download all (zip)
-        </a>
-        {instructor && (
-          <button className="button secondary" onClick={() => setEditing((x) => !x)} aria-expanded={editing}>
-            {editing ? 'Close' : 'Edit set'}
-          </button>
-        )}
-      </div>
-      <ErrorText error={returnError} />
-      {editing && (
-        <EditAssignment
-          d={d}
-          onDone={() => {
-            setEditing(false);
-            reload();
-          }}
-        />
-      )}
-
-      <section>
-        <div className="section-label">Students</div>
-        <table className="table">
-          <thead>
-            <tr>
-              <th scope="col">Student</th>
-              <th scope="col">Submitted</th>
-              <th scope="col" className="num">
-                Version
-              </th>
-              <th scope="col" className="num">
-                Pages
-              </th>
-              <th scope="col">Feedback</th>
-              <th scope="col">Files</th>
-            </tr>
-          </thead>
-          <tbody>
-            {students.map((s) => (
-              <tr key={s.personId}>
-                <th scope="row">
-                  {s.name || s.email}
-                  {s.name && <div className="muted small">{s.email}</div>}
-                </th>
-                <td>
-                  {s.latest ? (
-                    <>
-                      {short(s.latest.submittedAt)}
-                      {s.latest.late && <span className="badge">Late</span>}
-                      <div>
-                        <SubmissionState s={s.latest} />
-                      </div>
-                    </>
-                  ) : (
-                    <span className="muted">Not submitted</span>
-                  )}
-                </td>
-                <td className="num">{s.latest ? s.latest.version : ''}</td>
-                <td className="num">{s.latest?.pageCount ?? ''}</td>
-                <td>{s.latest && <LayerCell s={s.latest} />}</td>
-                <td>{s.latest && <FileLinks s={s.latest} />}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {students.length === 0 && <p className="muted pad">No students on the roster yet.</p>}
-      </section>
-    </>
-  );
-}
-
-const STATE_LABEL = { submitted: 'Not started', drafted: 'Draft', returned: 'Returned' } as const;
-
-function LayerCell({ s }: { s: Submission }) {
-  const state = s.layer?.state ?? 'submitted';
-  return (
-    <div className="stack tight">
-      <span>
-        <Link to={`/grade/${s.id}`} className="strong">
-          {state === 'submitted' ? 'Grade' : state === 'drafted' ? 'Continue' : 'Open'}
-        </Link>{' '}
-        <span className={`state-tag ${state}`}>{STATE_LABEL[state]}</span>
-      </span>
-      {s.layer?.claimedBy && <span className="small muted">{s.layer.claimedBy}</span>}
-      {s.layer?.stuck && <span className="small stuck-text">Stuck: {s.layer.stuck}</span>}
-    </div>
-  );
-}
-
-function Stat({ n, label }: { n: number; label: string }) {
-  return (
-    <div className="stat">
-      <span className="stat-n">{n}</span>
-      <span className="label">{label}</span>
-    </div>
-  );
-}
-
-function EditAssignment({ d, onDone }: { d: AssignmentDetail; onDone: () => void }) {
-  const a = d.assignment;
-  const [title, setTitle] = useState(a.title);
-  const [due, setDue] = useState(toLocalInput(new Date(a.dueAt)));
-  const [labels, setLabels] = useState(d.problems.map((p) => p.label).join(', '));
-  const [file, setFile] = useState<File | null>(null);
-  const [progress, setProgress] = useState<number | null>(null);
-  const [error, setError] = useState<Error | null>(null);
-
-  const save = async (e: SubmitEvent) => {
-    e.preventDefault();
-    setError(null);
-    try {
-      await patch(`/api/assignments/${a.id}`, { title, dueAt: new Date(due).toISOString(), problems: labelsFrom(labels) });
-      if (file) {
-        setProgress(0);
-        await uploadProblemSet(a.id, file, setProgress);
-      }
-      onDone();
-    } catch (err) {
-      setError(err as Error);
-      setProgress(null);
-    }
-  };
-
-  return (
-    <form className="stack narrow edit-box" onSubmit={save}>
-      <label className="field">
-        <span className="label">Title</span>
-        <input required value={title} onChange={(e) => setTitle(e.target.value)} />
-      </label>
-      <label className="field">
-        <span className="label">Due</span>
-        <input type="datetime-local" required value={due} onChange={(e) => setDue(e.target.value)} />
-      </label>
-      <ProblemLabels value={labels} onChange={setLabels} />
-      <label className="field">
-        <span className="label">{a.hasProblemSet ? 'Replace problem set PDF' : 'Problem set PDF (optional)'}</span>
-        <input type="file" accept="application/pdf,.pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-      </label>
-      {progress !== null && <progress value={progress} max={1} />}
-      <ErrorText error={error} />
-      <div>
-        <button className="button">Save</button>
-      </div>
-    </form>
-  );
-}
+// ── Staff: the progress grid lives in Progress.tsx ─────────────────────

@@ -827,3 +827,86 @@ a.square {
   justify-content: space-between;
   padding: 20px 0;
 }
+
+/* ── Progress grid (mock: "Progress grid (instructor)") ────────────── */
+
+.big-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 32px 72px;
+}
+.big-stat .label {
+  margin-top: 10px;
+}
+.big-n {
+  font-size: 64px;
+  font-weight: 700;
+  line-height: 0.9;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+}
+.big-of {
+  font-size: 24px;
+  letter-spacing: 0;
+  color: var(--muted-strong);
+}
+.accent-text {
+  color: var(--accent);
+}
+.grid-scroll {
+  overflow-x: auto;
+}
+.progress-grid {
+  min-width: 560px;
+}
+.progress-grid td,
+.progress-grid th {
+  white-space: nowrap;
+}
+.grid-cells {
+  display: flex;
+  gap: 4px;
+}
+.grid-head {
+  width: 22px;
+  text-align: center;
+}
+.cell {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border: 1.5px solid #8a8a8a;
+}
+.cell.reviewed {
+  background: var(--ink);
+  border-color: var(--ink);
+}
+.cell.feedback {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.cell.off,
+.key.off {
+  border-color: transparent;
+  background: #ececea;
+}
+.grid-legend {
+  margin-top: 16px;
+}
+.attention-list li {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.graders .big-num {
+  font-size: 20px;
+  font-weight: 700;
+}
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace !important;
+  font-size: 13px !important;
+}
+fieldset.plain {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}

@@ -10,7 +10,8 @@ product and [ARCHITECTURE.md](ARCHITECTURE.md) for the design.
 | 1. Pen and PDF spike | Done; awaiting measurements on a real iPad (`/spike`) |
 | 2. Login, courses and roster, assignments, submit, download, bulk export | Done |
 | 3. Notes, realtime, reviewed marks, return, student view | Done |
-| 4. TeX compilation on Lambda | Next |
+| 4. TeX compilation on Lambda | Waiting on AWS decisions |
+| 6. Progress grid and needs attention | Done |
 
 ## Layout
 

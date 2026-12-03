@@ -3,6 +3,7 @@ import { isStaffRole, useApi, type AssignmentRow, type Role } from '../api.ts';
 import { dayTime, short } from '../format.ts';
 import { ErrorText, Page } from '../ui/Layout.tsx';
 import { useReadOnly } from '../ui/session.tsx';
+import { AttentionList } from './Progress.tsx';
 
 export type CourseInfo = { course: { id: string; title: string; macroPreamble: string }; role: Role | null; superuser: boolean };
 
@@ -28,6 +29,9 @@ export function Course() {
             </Link>
             <Link className="button secondary" to={`/c/${courseId}/roster`}>
               Roster
+            </Link>
+            <Link className="button secondary" to={`/c/${courseId}/settings`}>
+              Settings
             </Link>
           </div>
         )}
@@ -67,6 +71,8 @@ export function Course() {
           ))}
         </ul>
       </section>
+
+      {staff && <AttentionList path={`/api/courses/${courseId}/attention`} />}
     </Page>
   );
 }

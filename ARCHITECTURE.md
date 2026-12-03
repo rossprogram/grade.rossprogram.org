@@ -538,6 +538,12 @@ assignment, student, reason, since):
 | Stuck | `feedback_layer.stuck_reason` is set |
 
 Nothing is materialised, so an item disappears the moment its cause does.
+**(new)** The six reasons are judged in one place (`reasonsFor` in
+`routes/progress.ts`) from each student's latest submission, and the same
+function feeds the per-assignment grid, the course list and the superuser's
+list. "Unanswered message" arrives with chat (step 7). Instructors set the
+thresholds on the course settings page; only the superuser can switch on
+`ai_enabled`, since it decides the open policy question.
 Instructors see their courses; the superuser sees the union. Thresholds are
 per-course columns with defaults, which settles the mechanism while leaving
 the values open.

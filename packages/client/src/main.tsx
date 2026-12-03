@@ -5,6 +5,7 @@ import { RouterProvider } from 'react-router/dom';
 import { Admin } from './pages/Admin.tsx';
 import { Assignment } from './pages/Assignment.tsx';
 import { Course } from './pages/Course.tsx';
+import { CourseSettings } from './pages/CourseSettings.tsx';
 import { Home } from './pages/Home.tsx';
 import { Login } from './pages/Login.tsx';
 import { NewAssignment } from './pages/NewAssignment.tsx';
@@ -41,6 +42,7 @@ const router = createBrowserRouter([
       { path: '/admin', element: <Admin /> },
       { path: '/c/:courseId', element: <Course /> },
       { path: '/c/:courseId/roster', element: <Roster /> },
+      { path: '/c/:courseId/settings', element: <CourseSettings /> },
       { path: '/c/:courseId/new', element: <NewAssignment /> },
       { path: '/a/:assignmentId', element: <Assignment /> },
       {

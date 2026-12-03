@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate } from 'react-router';
 import { post, useApi } from '../api.ts';
 import { ErrorText, Page } from '../ui/Layout.tsx';
 import { useSession } from '../ui/session.tsx';
+import { AttentionList } from './Progress.tsx';
 
 type PersonRow = {
   id: string;
@@ -66,6 +67,8 @@ export function Admin() {
         </form>
         <ErrorText error={error} />
       </section>
+
+      <AttentionList path="/api/attention" showCourse />
 
       <section className="stack">
         <div className="section-label">People</div>
