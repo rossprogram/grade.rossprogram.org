@@ -134,11 +134,19 @@ function SubmissionState({ s, student }: { s: Submission; student?: boolean }) {
       <span className="state failed">
         {s.processingError ?? 'This file could not be processed.'}
         {student && ' Your submission is still received; you can also upload a different file.'}
+        {s.sourceKind === 'tex' && (
+          <>
+            {' '}
+            <a href={`/api/submissions/${s.id}/compile-log`} target="_blank" rel="noreferrer">
+              Show the log
+            </a>
+          </>
+        )}
       </span>
     );
   }
   if (s.processingState === 'pending') {
-    return <span className="state">{s.sourceKind === 'tex' ? 'TeX received. Compiling is coming soon.' : 'Processing…'}</span>;
+    return <span className="state">{s.sourceKind === 'tex' ? 'Compiling your TeX…' : 'Processing…'}</span>;
   }
   return null;
 }

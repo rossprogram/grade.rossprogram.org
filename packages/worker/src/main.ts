@@ -9,6 +9,7 @@ import { AnthropicProblemModel, type ProblemModel } from './ai/model.ts';
 import { extractProblems } from './extractProblems.ts';
 import { processSubmission } from './processSubmission.ts';
 import { splitProblems } from './splitProblems.ts';
+import { createTexCompiler } from './texCompiler.ts';
 
 // The worker (ARCHITECTURE.md §1): everything slow or dependent on an outside
 // service. Jobs are idempotent and keyed by the row they act on (§5.2).
@@ -19,6 +20,8 @@ await migrate(db);
 const storage = new S3Storage(config.s3);
 const mailer = createMailer(config.mail);
 const boss = await startBoss(config.databaseUrl);
+const tex = createTexCompiler(config.tex);
+console.log(`TeX compiler: ${config.tex.compiler}`);
 
 // Problem extraction and splitting need Anthropic credentials, and a course
 // must switch them on (course.ai_enabled, superuser only). Without either,
@@ -32,7 +35,7 @@ try {
 
 await boss.work<JobPayloads['process-submission']>('process-submission', { batchSize: 1 }, async ([job]) => {
   const id = job!.data.submissionId;
-  if ((await processSubmission({ db, storage }, id)) === 'ready') {
+  if ((await processSubmission({ db, storage, tex }, id)) === 'ready') {
     await boss.send('split-problems', { submissionId: id }, { singletonKey: id });
   }
 });

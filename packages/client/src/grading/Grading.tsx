@@ -363,7 +363,7 @@ export function Grading() {
               {pdfError ? (
                 <ErrorText error={pdfError} />
               ) : !hasPdf ? (
-                <p>{info.processingState === 'failed' ? 'This file could not be processed.' : 'Waiting for the TeX source to compile. Notes work already.'}</p>
+                <p>{info.processingState === 'failed' ? 'This file could not be processed.' : 'The TeX source is compiling. Notes work already.'}</p>
               ) : (
                 <p className="muted">Loading pages…</p>
               )}

@@ -1,0 +1,10 @@
+{
+  "name": "@grade/tex-lambda",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:image": "docker build --platform linux/amd64 -t grade-tex:latest .",
+    "run:local": "docker run --rm --platform linux/amd64 -p 127.0.0.1:9001:8080 --network none grade-tex:latest",
+    "test": "vitest run"
+  }
+}

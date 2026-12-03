@@ -29,6 +29,11 @@ const Env = z.object({
   SES_REGION: z.string().default('us-east-1'),
 
   MAX_UPLOAD_MB: z.coerce.number().positive().default(50),
+  /** TeX compilation (§5.3): 'lambda' in production, 'local' for the image under Docker, 'none' to leave .tex pending. */
+  TEX_COMPILER: z.enum(['lambda', 'local', 'none']).optional(),
+  TEX_LAMBDA_FUNCTION: z.string().default('grade-tex'),
+  TEX_LAMBDA_REGION: z.string().default('us-east-2'),
+  TEX_LOCAL_URL: z.string().default('http://127.0.0.1:9001/2015-03-31/functions/function/invocations'),
   /** Model for problem extraction and splitting (§5.4). */
   SPLIT_MODEL: z.string().default('claude-haiku-5-5'),
   /** Built client to serve in production. */
@@ -78,6 +83,12 @@ export function loadConfig(env?: NodeJS.ProcessEnv) {
     maxUploadBytes: Math.round(e.MAX_UPLOAD_MB * 1024 * 1024),
     maxTexBytes: 2 * 1024 * 1024,
     splitModel: e.SPLIT_MODEL,
+    tex: {
+      compiler: e.TEX_COMPILER ?? (production ? 'lambda' : 'none'),
+      lambdaFunction: e.TEX_LAMBDA_FUNCTION,
+      lambdaRegion: e.TEX_LAMBDA_REGION,
+      localUrl: e.TEX_LOCAL_URL,
+    },
     clientDist: e.CLIENT_DIST,
   };
 }

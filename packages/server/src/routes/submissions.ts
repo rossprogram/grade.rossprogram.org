@@ -92,6 +92,22 @@ export function submissionRoutes({ db, storage, jobs, config, layers }: Deps) {
       return s;
     });
 
+    /** The log of the latest TeX compile, so a student can see why it failed (§5.3). */
+    app.get('/api/submissions/:submissionId/compile-log', async (req, reply) => {
+      const { submissionId } = req.params as { submissionId: string };
+      const row = await one<{ student_id: string; log_key: string | null }>(
+        db,
+        `select s.student_id, (select c.log_key from compile_run c where c.submission_id = s.id order by c.created_at desc limit 1) as log_key
+           from submission s where s.id = $1`,
+        [submissionId],
+      );
+      if (!row) throw notFound();
+      if (!isStaff(accessOf(req)) && row.student_id !== authOf(req).person.id) throw notFound();
+      if (!row.log_key) throw notFound();
+      reply.type('text/plain; charset=utf-8');
+      return Buffer.from(await storage.getBytes(row.log_key));
+    });
+
     /** Download one file of a submission: staff, or the student who owns it. */
     app.get('/api/submissions/:submissionId/file', async (req, reply) => {
       const { submissionId } = req.params as { submissionId: string };
