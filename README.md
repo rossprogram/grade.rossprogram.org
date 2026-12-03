@@ -47,6 +47,18 @@ npm test             # shared + server (server tests need the Postgres service)
 npm run typecheck
 ```
 
+End-to-end (real browsers against the dev stack; needs `npm run services`,
+starts `npm run dev` if it isn't running, and uses the system Chromium when
+there is one):
+
+```sh
+npm run test:e2e
+```
+
+It signs a student and a grader in through the login form, submits a PDF,
+inks, writes a TeX note, returns, checks what the student sees, and checks
+that a later edit reaches the student's open page live.
+
 Server tests create and drop a throwaway database per run, and use in-memory
 storage, mail and jobs; they cover the authorization rules in ARCHITECTURE.md §3.
 

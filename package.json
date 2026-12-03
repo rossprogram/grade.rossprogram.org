@@ -11,7 +11,8 @@
     "seed": "npm -w @grade/server run cli -- dev-seed",
     "build": "npm -w @grade/client run build",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "test": "npm run test --workspaces --if-present"
+    "test": "npm run test --workspaces --if-present",
+    "test:e2e": "npm -w @grade/e2e run test:e2e"
   },
   "devDependencies": {
     "concurrently": "^10.1.0"
