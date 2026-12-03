@@ -11,7 +11,7 @@ product and [ARCHITECTURE.md](ARCHITECTURE.md) for the design.
 | 2. Login, courses and roster, assignments, submit, download, bulk export | Done |
 | 3. Notes, realtime, reviewed marks, return, student view | Done |
 | 4. TeX compilation on Lambda | Waiting on AWS decisions |
-| 5. Problem splitting and the per-problem view | Next |
+| 5. Problem splitting and the per-problem view | Done (model calls need credentials and a course's AI switch) |
 | 6. Progress grid and needs attention | Done |
 | 7. Comment bank, chat, external-editor endpoints | Done |
 

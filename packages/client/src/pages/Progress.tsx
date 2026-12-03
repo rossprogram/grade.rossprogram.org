@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { post, useApi, type AssignmentDetail } from '../api.ts';
+import { patch, post, useApi, type AssignmentDetail } from '../api.ts';
 import { dayTime, plural, short } from '../format.ts';
 import { ErrorText } from '../ui/Layout.tsx';
 import { useReadOnly } from '../ui/session.tsx';
@@ -115,6 +115,22 @@ export function StaffView({ d, reload }: { d: AssignmentDetail; reload: () => vo
         </div>
       </section>
       <ErrorText error={error ?? q.error} />
+      {instructor && d.proposedProblems && (
+        <div className="proposal" role="status">
+          <span>
+            Problems found in the problem set PDF: <b>{d.proposedProblems.join(', ')}</b>
+            {d.problems.length > 0 && <span className="muted"> (now {d.problems.map((p) => p.label).join(', ')})</span>}
+          </span>
+          <span className="row compact">
+            <button className="button small-button" onClick={() => void patch(`/api/assignments/${a.id}`, { problems: d.proposedProblems }).then(reload)}>
+              Use these
+            </button>
+            <button className="link" onClick={() => void patch(`/api/assignments/${a.id}`, { dismissProposal: true }).then(reload)}>
+              Dismiss
+            </button>
+          </span>
+        </div>
+      )}
       {editing && (
         <EditAssignment
           d={d}

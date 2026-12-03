@@ -4,9 +4,11 @@ import { PgBoss } from 'pg-boss';
 export type JobPayloads = {
   'process-submission': { submissionId: string };
   'send-email': { to: string; subject: string; text: string };
+  'extract-problems': { assignmentId: string };
+  'split-problems': { submissionId: string };
 };
 export type JobName = keyof JobPayloads;
-export const JOB_NAMES: JobName[] = ['process-submission', 'send-email'];
+export const JOB_NAMES: JobName[] = ['process-submission', 'send-email', 'extract-problems', 'split-problems'];
 
 export interface Jobs {
   /** Queue a job. `key` makes it idempotent: one queued job per key. */

@@ -103,6 +103,8 @@ export type AssignmentDetail = {
   maxUploadBytes: number;
   versions?: Submission[];
   students?: { personId: string; name: string; email: string; versionCount: number; latest: Submission | null }[];
+  /** Staff: a problem list proposed from the problem-set PDF, waiting to be confirmed. */
+  proposedProblems?: string[] | null;
 };
 
 export type AssignmentRow = {

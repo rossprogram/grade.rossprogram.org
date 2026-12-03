@@ -414,7 +414,18 @@ Input: the submission PDF and the confirmed `problem` list. Output:
 - The model is called with a forced tool call whose schema is the output
   shape, and the result is validated: pages in range, problems known,
   starts in non-decreasing order. Anything invalid is discarded for that
-  problem only.
+  problem only. **(new)** Implemented with structured outputs
+  (`output_config.format` from a Zod schema via `messages.parse`) rather than
+  a forced tool, at effort `low`. A refusal means "no proposal". PDFs over
+  about 22 MB (requests are capped at 32 MB before base64) and scans over 100
+  pages skip the model. Rate limits and API outages are retried by pg-boss;
+  any other failure is logged. The worker runs without credentials and logs
+  that AI features are off.
+- **(new)** `extract-problems` stores its answer as
+  `assignment.proposed_problems`; the instructor sees "Use these" or
+  "Dismiss" on the problem set page, and nothing changes until they choose.
+  `split-problems` is queued when a PDF becomes ready. Both jobs re-check
+  `course.ai_enabled` when they run, so switching it off stops them.
 - A grader's drag writes a row with `source = 'staff'`. Re-running the job
   never replaces staff rows.
 

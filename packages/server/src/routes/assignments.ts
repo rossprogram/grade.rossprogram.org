@@ -17,6 +17,8 @@ const PatchBody = z.object({
   title: z.string().trim().min(1).max(200).optional(),
   dueAt: z.iso.datetime({ offset: true }).optional(),
   problems: Labels.optional(),
+  /** Drop a proposed problem list without using it. */
+  dismissProposal: z.literal(true).optional(),
 });
 const SlotBody = z.object({ size: z.number().int().positive() });
 const KeyBody = z.object({ key: z.string().max(500) });
@@ -60,7 +62,7 @@ async function setProblems(c: Client, assignmentId: string, labels: string[]) {
   }
 }
 
-export function assignmentRoutes({ db, storage, config }: Deps) {
+export function assignmentRoutes({ db, storage, config, jobs }: Deps) {
   return async (app: FastifyInstance) => {
     app.get('/api/courses/:courseId/assignments', async (req) => {
       const a = accessOf(req);
@@ -143,7 +145,8 @@ export function assignmentRoutes({ db, storage, config }: Deps) {
           order by p.name, p.email`,
         [assignmentId, a.courseId],
       );
-      return { ...base, students };
+      const proposal = await one<{ proposed_problems: string[] | null }>(db, 'select proposed_problems from assignment where id = $1', [assignmentId]);
+      return { ...base, students, proposedProblems: proposal?.proposed_problems ?? null };
     });
 
     app.patch('/api/assignments/:assignmentId', async (req) => {
@@ -153,9 +156,10 @@ export function assignmentRoutes({ db, storage, config }: Deps) {
       await tx(db, async (c) => {
         await c.query(
           `update assignment set title = coalesce($2, title), due_at = coalesce($3, due_at),
-                  problems_confirmed_at = case when $4 then now() else problems_confirmed_at end
+                  problems_confirmed_at = case when $4 then now() else problems_confirmed_at end,
+                  proposed_problems = case when $4 or $5 then null else proposed_problems end
             where id = $1`,
-          [assignmentId, body.title ?? null, body.dueAt ?? null, body.problems !== undefined],
+          [assignmentId, body.title ?? null, body.dueAt ?? null, body.problems !== undefined, body.dismissProposal === true],
         );
         if (body.problems) await setProblems(c, assignmentId, body.problems);
       });
@@ -180,7 +184,10 @@ export function assignmentRoutes({ db, storage, config }: Deps) {
       if (!key.startsWith(`courses/${a.courseId}/assignments/${assignmentId}/problem-set/`)) throw badRequest('Bad key');
       if (!(await storage.head(key))) throw badRequest('Upload not found');
       if (!looksLikePdf(await storage.readRange(key, 0, 1023))) throw badRequest('That file is not a PDF');
-      await db.query('update assignment set problem_set_key = $2 where id = $1', [assignmentId, key]);
+      await db.query('update assignment set problem_set_key = $2, proposed_problems = null where id = $1', [assignmentId, key]);
+      // With AI on, propose the problem list from the PDF for the instructor to confirm.
+      const ai = await one<{ ai_enabled: boolean }>(db, 'select ai_enabled from course where id = $1', [a.courseId]);
+      if (ai?.ai_enabled) await jobs.send('extract-problems', { assignmentId }, { key: `extract:${assignmentId}:${key}` });
       return { ok: true };
     });
 

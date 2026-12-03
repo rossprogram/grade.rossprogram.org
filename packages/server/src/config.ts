@@ -29,6 +29,8 @@ const Env = z.object({
   SES_REGION: z.string().default('us-east-1'),
 
   MAX_UPLOAD_MB: z.coerce.number().positive().default(50),
+  /** Model for problem extraction and splitting (§5.4). */
+  SPLIT_MODEL: z.string().default('claude-haiku-5-5'),
   /** Built client to serve in production. */
   CLIENT_DIST: z.string().optional(),
 });
@@ -75,6 +77,7 @@ export function loadConfig(env?: NodeJS.ProcessEnv) {
     },
     maxUploadBytes: Math.round(e.MAX_UPLOAD_MB * 1024 * 1024),
     maxTexBytes: 2 * 1024 * 1024,
+    splitModel: e.SPLIT_MODEL,
     clientDist: e.CLIENT_DIST,
   };
 }

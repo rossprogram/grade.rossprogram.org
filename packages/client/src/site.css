@@ -1016,3 +1016,14 @@ code {
 .region-line {
   margin-top: -12px;
 }
+
+.proposal {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border: 1.5px solid var(--accent);
+  background: var(--accent-wash);
+}

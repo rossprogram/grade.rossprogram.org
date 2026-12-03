@@ -9,11 +9,13 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.16.0",
     "@grade/server": "*",
     "@grade/shared": "*",
     "pdfjs-dist": "^6.5.438",
     "pg-boss": "^12.40.1",
-    "yjs": "^13.6.33"
+    "yjs": "^13.6.33",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

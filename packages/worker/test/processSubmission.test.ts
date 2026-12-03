@@ -45,7 +45,7 @@ describe('process-submission', () => {
 
   it('marks an unreadable PDF failed with a reason, without throwing (no retry)', async () => {
     const id = await submission(new TextEncoder().encode('%PDF-1.4\nthis is not really a pdf'));
-    await expect(processSubmission(ctx, id)).resolves.toBeUndefined();
+    await expect(processSubmission(ctx, id)).resolves.toBe('failed');
     const s = await state(id);
     expect(s!.processing_state).toBe('failed');
     expect(s!.processing_error).toMatch(/could not be read/);
@@ -67,7 +67,7 @@ describe('process-submission', () => {
   });
 
   it('ignores a submission that no longer exists', async () => {
-    await expect(processSubmission(ctx, '00000000-0000-0000-0000-000000000000')).resolves.toBeUndefined();
+    await expect(processSubmission(ctx, '00000000-0000-0000-0000-000000000000')).resolves.toBe('skipped');
   });
 
   it('throws when storage fails, so the job is retried', async () => {
