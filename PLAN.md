@@ -188,9 +188,13 @@ Screen mocks: https://claude.ai/artifact/34wsMWLufDdEVcwtkvnTZ4
   the problems in a problem-set handout. It never grades or writes feedback.
   The privacy policy says so. On by default for new courses; the superuser
   can switch it off per course.
-- The privacy policy and terms of use are drafted in
-  `packages/client/src/legal/` and served at `/privacy` and `/terms`; they
-  need review by counsel before launch.
+- The privacy policy and terms of use live in `packages/client/src/legal/`
+  and are served at `/privacy` and `/terms`. Operator: Ross Mathematics
+  Foundation, 1644 Andover Rd., Columbus, OH 43212; contact
+  ross@rossprogram.org; Ohio law; liability capped at $10; access ends at
+  roster removal or 12 months after the program, whichever comes first.
+  Still open: how long course data is kept (privacy policy, "How long we
+  keep it"), which also needs a deletion job to make it true.
 
 ## Open questions
 
