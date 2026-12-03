@@ -13,6 +13,6 @@ const script =
     : `set -euo pipefail
 cd /opt/grade/current
 /usr/local/bin/grade-env
-set -a; source /etc/grade/env; set +a
-sudo -E -u grade /usr/local/bin/node packages/server/src/cli.ts ${args.map(quote).join(' ')}`;
+# Node reads the env file as systemd does (values like "Ross Program <ross@…>" aren't shell-safe).
+sudo -u grade /usr/local/bin/node --env-file=/etc/grade/env packages/server/src/cli.ts ${args.map(quote).join(' ')}`;
 console.log(await runOnHost(out.InstanceId!, script, `remote ${args[0] ?? ''}`));
