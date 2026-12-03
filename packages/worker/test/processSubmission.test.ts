@@ -83,3 +83,16 @@ describe('countPages', () => {
     await expect(countPages(new Uint8Array([1, 2, 3]))).rejects.toThrow();
   });
 });
+
+describe('countPages with Node Buffers', () => {
+  it('leaves the caller’s bytes intact, so they can still be uploaded', async () => {
+    // Compilers hand back Buffers; Buffer#slice is a view, so a "copy" made that way would be emptied.
+    const big = Buffer.from(makeSamplePdf(3));
+    const small = Buffer.from(makeSamplePdf(1)); // small Buffers share a pool with other data
+    expect(await countPages(big)).toBe(3);
+    expect(await countPages(small)).toBe(1);
+    expect(big.length).toBeGreaterThan(0);
+    expect(await countPages(big)).toBe(3); // still readable afterwards
+    expect(await countPages(small)).toBe(1);
+  });
+});

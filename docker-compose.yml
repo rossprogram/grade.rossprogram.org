@@ -17,6 +17,13 @@ services:
       RUSTFS_CONSOLE_ENABLE: "false"
     ports: ["0.0.0.0:9000:9000"]
     volumes: [s3:/data]
+  # The TeX compiler, as Lambda runs it (build first: npm -w @grade/tex-lambda run build:image).
+  # Optional: docker compose --profile tex up -d
+  tex:
+    image: grade-tex:latest
+    platform: linux/amd64
+    profiles: [tex]
+    ports: ["127.0.0.1:9001:8080"]
 volumes:
   db:
   s3:

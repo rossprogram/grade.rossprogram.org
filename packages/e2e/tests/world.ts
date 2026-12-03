@@ -22,12 +22,12 @@ export async function createWorld() {
     ]);
   const course = await one<{ id: string }>('insert into course (title) values ($1) returning id', [`E2E ${tag}`]);
   const grader = await person('grader', `Grader ${tag}`);
+  const instructor = await person('instructor', `Instructor ${tag}`);
   const student = await person('student', `Student ${tag}`);
-  await db.query(`insert into membership (course_id, person_id, role) values ($1, $2, 'grader'), ($1, $3, 'student')`, [
-    course.id,
-    grader.id,
-    student.id,
-  ]);
+  await db.query(
+    `insert into membership (course_id, person_id, role) values ($1, $2, 'grader'), ($1, $3, 'student'), ($1, $4, 'instructor')`,
+    [course.id, grader.id, student.id, instructor.id],
+  );
   const assignment = await one<{ id: string }>(
     `insert into assignment (course_id, title, due_at, problems_confirmed_at) values ($1, 'Set 1', now() + interval '2 days', now()) returning id`,
     [course.id],
@@ -35,7 +35,7 @@ export async function createWorld() {
   for (const [i, label] of ['1', '2', '3'].entries()) {
     await db.query('insert into problem (assignment_id, position, label) values ($1, $2, $3)', [assignment.id, i + 1, label]);
   }
-  return { tag, courseId: course.id, assignmentId: assignment.id, grader, student };
+  return { tag, courseId: course.id, assignmentId: assignment.id, grader, student, instructor };
 }
 
 const CODE = '424242';

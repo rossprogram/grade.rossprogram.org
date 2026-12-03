@@ -34,6 +34,10 @@ npm install
 npm run services     # Postgres on :54329, RustFS (S3) on :9000
 npm run seed         # sample course, staff and students (prints the emails)
 npm run dev          # web :3000, worker, client :5173 (proxies /api)
+
+# Optional, for .tex submissions and problem sets (a 5 GB image):
+npm -w @grade/tex-lambda run build:image
+docker compose --profile tex up -d
 ```
 
 Open http://localhost:5173 and sign in with a seeded email. In development

@@ -9,8 +9,8 @@ const SAME_LINE_PT = 2.5;
 
 /** Text items grouped into lines by baseline, in reading order. */
 export async function extractLines(bytes: Uint8Array): Promise<PdfText> {
-  // pdf.js may detach the buffer it is given, so it gets a copy.
-  const task = getDocument({ data: bytes.slice(), disableFontFace: true, verbosity: 0 });
+  // pdf.js may detach the buffer it is given, so it gets a copy (Uint8Array.from, not Buffer#slice's view).
+  const task = getDocument({ data: Uint8Array.from(bytes), disableFontFace: true, verbosity: 0 });
   try {
     const doc = await task.promise;
     const lines: PdfLine[] = [];

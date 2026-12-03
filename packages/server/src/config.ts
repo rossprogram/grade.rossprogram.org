@@ -87,7 +87,8 @@ export function loadConfig(env?: NodeJS.ProcessEnv) {
     maxTexBytes: 2 * 1024 * 1024,
     splitModel: e.SPLIT_MODEL,
     tex: {
-      compiler: e.TEX_COMPILER ?? (production ? 'lambda' : 'none'),
+      // Development uses the image under Docker when it's running (docker compose --profile tex up -d).
+      compiler: e.TEX_COMPILER ?? (production ? 'lambda' : 'local'),
       lambdaFunction: e.TEX_LAMBDA_FUNCTION,
       lambdaRegion: e.TEX_LAMBDA_REGION,
       localUrl: e.TEX_LOCAL_URL,

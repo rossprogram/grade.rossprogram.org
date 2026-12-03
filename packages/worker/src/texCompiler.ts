@@ -15,7 +15,9 @@ type Wire = { ok: boolean; pdf?: string; log: string; engine: string; durationMs
 
 const decode = (w: Wire): CompileResult => {
   if (w.errorMessage) throw new Error(`compiler failed: ${w.errorMessage}`);
-  return { ok: w.ok, pdf: w.pdf ? Buffer.from(w.pdf, 'base64') : undefined, log: w.log ?? '', engine: w.engine, durationMs: w.durationMs };
+  // A plain Uint8Array, not a Buffer: Buffer#slice shares memory, which pdf.js may detach.
+  const pdf = w.pdf ? Uint8Array.from(Buffer.from(w.pdf, 'base64')) : undefined;
+  return { ok: w.ok, pdf, log: w.log ?? '', engine: w.engine, durationMs: w.durationMs };
 };
 
 /** No network path at all: the worker invokes the function with its own IAM role. */
