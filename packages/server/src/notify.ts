@@ -10,6 +10,23 @@ import type { Mailer } from './mail.ts';
 
 export const MESSAGE_EMAIL_GAP_MS = 24 * 3600 * 1000;
 
+/**
+ * Queue a digest for a person unless one is already queued. The job queue
+ * doesn't enforce one-per-key, so a marker on the person does, claimed
+ * atomically; a marker older than two days is ignored.
+ */
+async function queueDigest(db: Queryable, jobs: Jobs, personId: string, startAfter: Date | undefined): Promise<boolean> {
+  const claimed = await one(
+    db,
+    `update person set digest_queued_at = now()
+      where id = $1 and (digest_queued_at is null or digest_queued_at < now() - interval '2 days') returning id`,
+    [personId],
+  );
+  if (!claimed) return false;
+  await jobs.send('message-digest', { personId }, { key: `digest:${personId}`, startAfter });
+  return true;
+}
+
 /** Queue a digest for whoever should hear about a new message in a thread. */
 export async function queueMessageEmails(db: Queryable, jobs: Jobs, threadId: string, authorId: string): Promise<void> {
   const t = await one<{ student_id: string; course_id: string }>(
@@ -32,9 +49,7 @@ export async function queueMessageEmails(db: Queryable, jobs: Jobs, threadId: st
           'select p.id, p.message_email_at from person p where p.id = $1 and p.notify_messages',
           [t.student_id],
         );
-  for (const r of recipients) {
-    await jobs.send('message-digest', { personId: r.id }, { key: `digest:${r.id}`, startAfter: nextAllowed(r.message_email_at) });
-  }
+  for (const r of recipients) await queueDigest(db, jobs, r.id, nextAllowed(r.message_email_at));
 }
 
 function nextAllowed(last: Date | null): Date | undefined {
@@ -76,6 +91,8 @@ export async function sendMessageDigest(
   personId: string,
 ): Promise<string> {
   const { db, mailer, jobs, config } = deps;
+  // This job is now the person's queued digest; release the marker so the next message can queue one.
+  await db.query('update person set digest_queued_at = null where id = $1', [personId]);
   const p = await one<{ email: string; notify_messages: boolean; message_email_at: Date | null }>(
     db,
     'select email, notify_messages, message_email_at from person where id = $1',
@@ -85,8 +102,8 @@ export async function sendMessageDigest(
   if (!p.notify_messages) return 'off';
   const later = nextAllowed(p.message_email_at);
   if (later) {
-    await jobs.send('message-digest', { personId }, { key: `digest:${personId}`, startAfter: later });
-    return `later: ${later.toISOString()}`;
+    const queued = await queueDigest(db, jobs, personId, later);
+    return queued ? `later: ${later.toISOString()}` : 'later: already queued';
   }
   const unread = await unreadFor(db, personId, p.message_email_at);
   if (unread.length === 0) return 'nothing unread';

@@ -14,9 +14,11 @@ beforeAll(async () => {
   [inst, grader, ada] = await Promise.all(['inst@x.test', 'grader@x.test', 'ada@x.test'].map((e) => login(ctx, e)));
 });
 afterAll(() => ctx.close());
-beforeEach(() => {
+beforeEach(async () => {
   ctx.jobs.sent = [];
   ctx.mailer.sent = [];
+  // Recorded jobs never run here, so release their markers as if they had.
+  await ctx.db.query('update person set digest_queued_at = null');
 });
 
 const say = (c: Client, body: string, student?: string) => c.post(`/api/assignments/${ids.assignmentId}/thread/messages`, { body, student });
@@ -39,6 +41,18 @@ describe('who hears about a message', () => {
     expect(digestsFor(ids.grader)).toHaveLength(1);
     expect(digestsFor(ids.ada)).toHaveLength(0);
     expect(digestsFor(ids.ben)).toHaveLength(0);
+  });
+
+  it('queues at most one digest per person until it runs', async () => {
+    await say(ada, 'One');
+    await say(ada, 'Two');
+    await say(ada, 'Three');
+    expect(digestsFor(ids.grader)).toHaveLength(1);
+    expect(digestsFor(ids.instructor)).toHaveLength(1);
+    // A marker left by a lost job stops mattering after two days.
+    await ctx.db.query(`update person set digest_queued_at = now() - interval '3 days' where id = $1`, [ids.grader]);
+    await say(ada, 'Four');
+    expect(digestsFor(ids.grader)).toHaveLength(2);
   });
 
   it('a staff message notifies the student only', async () => {

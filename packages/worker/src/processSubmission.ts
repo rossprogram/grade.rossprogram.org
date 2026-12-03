@@ -45,7 +45,8 @@ export async function processSubmission(
 }
 
 export async function countPages(bytes: Uint8Array): Promise<number> {
-  const task = getDocument({ data: bytes, disableFontFace: true, verbosity: 0 });
+  // pdf.js detaches the buffer it is given; callers go on to upload the same bytes, so it gets a copy.
+  const task = getDocument({ data: bytes.slice(), disableFontFace: true, verbosity: 0 });
   try {
     const doc = await task.promise;
     if (doc.numPages < 1) throw new Error('no pages');

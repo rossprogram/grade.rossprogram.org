@@ -22,17 +22,19 @@ export class MemoryStorage implements Storage {
     const o = this.objects.get(key);
     return o ? { size: o.length } : null;
   }
+  // Copies in and out, as real storage does: no caller shares a buffer with another.
   async readRange(key: string, start: number, end: number) {
-    return this.objects.get(key)!.subarray(start, end + 1);
+    return this.objects.get(key)!.slice(start, end + 1);
   }
   async getBytes(key: string) {
-    return this.objects.get(key)!;
+    return this.objects.get(key)!.slice();
   }
   async getStream(key: string) {
     return Readable.from([Buffer.from(this.objects.get(key)!)]);
   }
   async put(key: string, body: Uint8Array) {
-    this.objects.set(key, body);
+    if (body.buffer.byteLength === 0 && body.length === 0 && body.byteOffset === 0) throw new Error(`put ${key}: empty or detached buffer`);
+    this.objects.set(key, body.slice());
   }
 }
 
@@ -72,6 +74,7 @@ export async function setup(opts: { onRoute?: Parameters<typeof buildApp>[1] ext
   const layers = new LayerHost(db);
   const app = await buildApp({ config, db, storage, mailer, jobs, layers }, { onRoute: opts.onRoute });
   return {
+    url: url.toString(),
     app,
     db,
     storage,

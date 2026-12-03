@@ -3,7 +3,7 @@ import { one } from '@grade/server/db.ts';
 import { login, seed, setup, type Ctx } from '../../server/test/helpers.ts';
 import { makeSamplePdf } from '../../client/src/samplePdf.ts';
 import { compileProblemSet } from '../src/compileProblemSet.ts';
-import { processSubmission } from '../src/processSubmission.ts';
+import { countPages, processSubmission } from '../src/processSubmission.ts';
 import type { CompileResult, TexCompiler } from '../src/texCompiler.ts';
 
 let ctx: Ctx;
@@ -54,7 +54,8 @@ describe('TeX submissions', () => {
     const s = await state(id);
     expect(s).toMatchObject({ processing_state: 'ready', page_count: 2 });
     expect(s!.pdf_key).toMatch(/compiled\.pdf$/);
-    expect(await ctx.storage.head(s!.pdf_key!)).not.toBeNull();
+    // The stored PDF must be the real one, readable, not an emptied buffer.
+    expect(await countPages(await ctx.storage.getBytes(s!.pdf_key!))).toBe(2);
     const run = await one(ctx.db, 'select state, engine, duration_ms from compile_run where submission_id = $1', [id]);
     expect(run).toEqual({ state: 'ok', engine: 'pdflatex', duration_ms: 1234 });
   });
@@ -105,7 +106,7 @@ describe('TeX problem sets', () => {
     const s = (await ps())!;
     expect(s.problem_set_state).toBe('ready');
     expect(s.problem_set_key).toBe(key.replace(/\.tex$/, '.pdf'));
-    expect(await ctx.storage.head(s.problem_set_key!)).not.toBeNull();
+    expect(await countPages(await ctx.storage.getBytes(s.problem_set_key!))).toBe(1);
     expect(new TextDecoder().decode(await ctx.storage.getBytes(s.problem_set_log_key!))).toBe('ok');
   });
 
