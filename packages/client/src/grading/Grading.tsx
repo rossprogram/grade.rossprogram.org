@@ -13,6 +13,8 @@ import { ErrorText } from '../ui/Layout.tsx';
 import { useReadOnly } from '../ui/session.tsx';
 import { Viewer, type PinView, type ViewerControl } from '../Viewer.tsx';
 import { NoteEditor } from './NoteEditor.tsx';
+import { ReuseList } from './ReuseList.tsx';
+import { Thread } from '../ui/Thread.tsx';
 import { useLayer, usePresence, useYChange, type LayerConnection } from './useLayer.ts';
 
 type GradingInfo = {
@@ -114,6 +116,7 @@ export function Grading() {
   const reviews = conn ? reviewsOf(conn.doc) : null;
 
   const [selectedNote, setSelectedNote] = useState<string | null>(null);
+  const [showThread, setShowThread] = useState(false);
   const [focusNote, setFocusNote] = useState<string | null>(null);
   const viewer = useRef<ViewerControl | null>(null);
 
@@ -283,7 +286,16 @@ export function Grading() {
           )}
         </div>
 
-        <aside className="note-panel" aria-label="Notes">
+        <aside className="note-panel" aria-label={showThread ? 'Thread' : 'Notes'}>
+          {showThread ? (
+            <>
+              <button className="link align-start" onClick={() => setShowThread(false)}>
+                ← Notes
+              </button>
+              <Thread assignmentId={info.assignment.id} student={info.student.id} studentName={studentName} macros={macros} compact />
+            </>
+          ) : (
+          <>
           {problem ? (
             <div className="panel-head">
               <div>
@@ -328,6 +340,20 @@ export function Grading() {
               addLabel={`Note on problem ${problem.label}`}
             />
           )}
+          {problem && editable && (
+            <ReuseList
+              assignmentId={info.assignment.id}
+              problem={problem}
+              macros={macros}
+              exclude={notes.filter((n) => n.anchor.kind === 'problem' && n.anchor.problemId === problem.id).map((n) => n.body.trim())}
+              onUse={(body) => {
+                if (!conn) return;
+                const id = newId();
+                addNote(conn.doc, id, { author: info.me.id, anchor: { kind: 'problem', problemId: problem.id }, body });
+                setSelectedNote(id);
+              }}
+            />
+          )}
           <NoteSection
             title="Whole submission"
             notes={notes.filter((n) => n.anchor.kind === 'submission' || (n.anchor.kind === 'point' && !n.anchor.problemId))}
@@ -340,8 +366,15 @@ export function Grading() {
             addLabel="General note"
           />
           {editable && <p className="hint">Pin a note to a spot with the square tool (N), then tap the page.</p>}
+          </>
+          )}
 
           <footer className="panel-foot">
+            {!showThread && (
+              <button className="link strong" onClick={() => setShowThread(true)}>
+                Thread with {studentName.split(' ')[0]} →
+              </button>
+            )}
             <Claim info={info} editable={editable} onDone={q.reload} />
             <Stuck info={info} editable={editable} onDone={q.reload} />
           </footer>

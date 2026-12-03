@@ -108,6 +108,11 @@ not the grading, and feeds the needs-attention list.
 | `message` | `thread_id`, `author_id`, `body`, `created_at` | TeX-with-math text. |
 | `thread_read` | `thread_id`, `person_id`, `read_through` | Unread state. |
 
+**(new)** A student can write before submitting, so a thread does not
+depend on a submission; staff name the student, and a student always gets
+their own thread whatever they ask for. Reading a thread records
+`thread_read` for the reader. There are no message emails yet.
+
 The thread timeline is a query, not a table: a union of `message`,
 `submission.submitted_at`, and `feedback_layer.returned_at` ordered by time.
 Because returns can happen more than once per layer only through new
@@ -520,7 +525,10 @@ A single-page React app with four surfaces:
 - **Comment bank.** Opening a note on problem *k* fetches the distinct
   `note.body` values for that problem across the assignment from the
   projection, and fuzzy-matches them in the browser as the grader types.
-  Choosing one inserts a copy.
+  Choosing one inserts a copy. **(new)** Bodies are grouped after trimming, ranked by
+  use count, and shown with that count ("Used 6 times"); a text already on
+  this problem for this student is not offered again. Choosing one creates a
+  new note with the copied text, ready to edit.
 - **Design system.** The rules in PLAN.md's visual design section become a
   small set of CSS custom properties and a `Square` component used by the
   student row, the progress grid and the queue.

@@ -8,6 +8,7 @@ import { ErrorText, Page } from '../ui/Layout.tsx';
 import { useReadOnly } from '../ui/session.tsx';
 import { FeedbackList, ProblemSquares } from './StudentFeedback.tsx';
 import { macrosFromPreamble } from '../tex.ts';
+import { Thread } from '../ui/Thread.tsx';
 
 export function Assignment() {
   const { assignmentId } = useParams();
@@ -119,6 +120,7 @@ function StudentView({ d, reload }: { d: AssignmentDetail; reload: () => void })
           </div>
         </section>
         <aside className="side-col">
+          <Thread assignmentId={a.id} macros={macros} />
           <SubmitBox assignmentId={a.id} again={versions.length > 0} maxBytes={d.maxUploadBytes} onDone={reload} />
         </aside>
       </div>

@@ -23,6 +23,9 @@ test('submit, grade, return, read, live edit', async ({ browser }) => {
   // ── The student submits a PDF (straight to storage, then processed by the worker).
   await signIn(student, world.student.email);
   await student.goto(`/a/${world.assignmentId}`);
+  await student.getByLabel('Message course staff').fill('Does problem 2 need $n > 1$?');
+  await student.getByRole('button', { name: 'Send' }).click();
+  await expect(student.locator('.message-text .katex')).toBeVisible();
   await student.locator('input[type=file]').setInputFiles({
     name: 'set1.pdf',
     mimeType: 'application/pdf',
@@ -34,7 +37,8 @@ test('submit, grade, return, read, live edit', async ({ browser }) => {
   // ── The grader opens it, inks, writes a note, marks reviewed, returns.
   await signIn(grader, world.grader.email);
   await grader.goto(`/a/${world.assignmentId}`);
-  await grader.getByRole('link', { name: 'Grade' }).click();
+  // In the progress grid, a student's name opens their submission for grading.
+  await grader.locator('.progress-grid').getByRole('link', { name: `Student ${world.tag}`, exact: true }).click();
   await expect(grader.locator('[data-page="0"] .pdf-canvas')).toBeVisible();
   await expect.poll(() => grader.locator('[data-page="0"]').evaluate((el) => (el as HTMLElement).dataset.scale)).toBeTruthy();
   await draw(grader, [0.7, 0.2], [0.85, 0.12]);
@@ -45,6 +49,14 @@ test('submit, grade, return, read, live edit', async ({ browser }) => {
   await expect(grader.locator('.note-card .rendered .katex').first()).toBeVisible();
   await grader.getByRole('button', { name: 'Mark reviewed →' }).click();
   await expect(grader.getByRole('button', { name: /Problem 1, has feedback/ })).toBeVisible();
+  // The question is waiting in the thread; answer it from the grading view.
+  await grader.getByRole('button', { name: /Thread with/ }).click();
+  await expect(grader.getByText(/Does problem 2 need/)).toBeVisible();
+  await grader.getByLabel(/Message .* \(all course staff see this\)/).fill('Yes: the claim is for $n \\ge 2$.');
+  await grader.getByRole('button', { name: 'Send' }).click();
+  await expect(grader.locator('.timeline .message-text')).toHaveCount(2);
+  await grader.getByRole('button', { name: '← Notes' }).click();
+
   await grader.getByRole('button', { name: /Return to/ }).click();
   await expect(grader.getByText('Returned', { exact: true })).toBeVisible();
 
@@ -54,6 +66,9 @@ test('submit, grade, return, read, live edit', async ({ browser }) => {
   await expect(student.getByLabel('Problem 2, read, no comments')).toBeVisible();
   await expect(student.locator('.feedback-text').getByText(/base case is/)).toBeVisible();
   await expect(student.locator('.feedback-text .katex').first()).toBeVisible();
+  // The reply and the return are in the student's thread.
+  await expect(student.locator('.timeline').getByText(/the claim is for/)).toBeVisible();
+  await expect(student.locator('.timeline').getByText('Feedback returned')).toBeVisible();
 
   // ── Their pages show the ink, read-only (no pen tools).
   await student.getByRole('link', { name: 'Open your pages with ink →' }).click();

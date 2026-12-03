@@ -9,7 +9,7 @@ import { forbidden, parse } from '../http.ts';
 // relational tables and projections. Nothing is materialised, so an item
 // disappears the moment its cause does.
 
-export type AttentionReason = 'processing-failed' | 'not-started' | 'draft-untouched' | 'resubmitted' | 'stuck';
+export type AttentionReason = 'processing-failed' | 'not-started' | 'draft-untouched' | 'resubmitted' | 'stuck' | 'unanswered';
 
 export type AttentionItem = {
   reason: AttentionReason;
@@ -20,7 +20,9 @@ export type AttentionItem = {
   assignmentId: string;
   assignmentTitle: string;
   studentName: string;
-  submissionId: string;
+  studentId: string;
+  /** The student's latest submission, if any (a student can write before submitting). */
+  submissionId: string | null;
 };
 
 /** Each student's latest submission, with what §8 needs to judge it. */
@@ -125,11 +127,54 @@ export async function attention(db: Queryable, where: { courseIds?: string[]; as
         assignmentId: r.assignment_id,
         assignmentTitle: r.assignment_title,
         studentName: r.student_name,
+        studentId: r.student_id,
         submissionId: r.submission_id,
       });
     }
   }
+  for (const u of await unanswered(db, where)) {
+    items.push({
+      reason: 'unanswered',
+      detail: `Message with no staff reply: “${u.body.length > 80 ? `${u.body.slice(0, 80)}…` : u.body}”`,
+      since: u.at,
+      courseId: u.course_id,
+      courseTitle: u.course_title,
+      assignmentId: u.assignment_id,
+      assignmentTitle: u.assignment_title,
+      studentName: u.student_name,
+      studentId: u.student_id,
+      submissionId: u.submission_id,
+    });
+  }
   return items.sort((a, b) => a.since.getTime() - b.since.getTime());
+}
+
+/** Threads whose latest message is from the student (§8). */
+async function unanswered(db: Queryable, where: { courseIds?: string[]; assignmentId?: string }) {
+  return many<{
+    body: string;
+    at: Date;
+    course_id: string;
+    course_title: string;
+    assignment_id: string;
+    assignment_title: string;
+    student_id: string;
+    student_name: string;
+    submission_id: string | null;
+  }>(
+    db,
+    `select last.body, last.created_at as at, c.id as course_id, c.title as course_title, a.id as assignment_id,
+            a.title as assignment_title, t.student_id, coalesce(nullif(p.name, ''), p.email) as student_name,
+            (select s.id from submission s where s.assignment_id = a.id and s.student_id = t.student_id order by s.version desc limit 1) as submission_id
+       from thread t
+       join assignment a on a.id = t.assignment_id
+       join course c on c.id = a.course_id
+       join person p on p.id = t.student_id
+       join lateral (select m.body, m.created_at, m.author_id from message m where m.thread_id = t.id order by m.created_at desc limit 1) last on true
+      where last.author_id = t.student_id
+        and ($1::uuid[] is null or c.id = any($1)) and ($2::uuid is null or a.id = $2)`,
+    [where.courseIds ?? null, where.assignmentId ?? null],
+  );
 }
 
 const Thresholds = z.object({
@@ -169,10 +214,13 @@ export function progressRoutes({ db }: Deps) {
         [assignmentId],
       );
       const latestByStudent = new Map(latest.map((r) => [r.student_id, r]));
+      const waitingReply = new Map((await unanswered(db, { assignmentId })).map((u) => [u.student_id, u]));
       const now = Date.now();
+      const replyNeeded = (studentId: string) =>
+        waitingReply.has(studentId) ? [{ reason: 'unanswered', detail: 'Message with no staff reply.' }] : [];
       const students = roster.map((p) => {
         const r = latestByStudent.get(p.id);
-        if (!r) return { personId: p.id, name: p.name, submissionId: null, state: 'not-submitted' as const, cells: {}, attention: [] };
+        if (!r) return { personId: p.id, name: p.name, submissionId: null, state: 'not-submitted' as const, cells: {}, attention: replyNeeded(p.id) };
         return {
           personId: p.id,
           name: p.name,
@@ -184,7 +232,7 @@ export function progressRoutes({ db }: Deps) {
           idleDays: r.last_edit_at && !r.returned_at ? days(now - r.last_edit_at.getTime()) : null,
           grader: r.grader_name,
           cells: cellMap.get(r.submission_id) ?? {},
-          attention: reasonsFor(r, now).map((x) => ({ reason: x.reason, detail: x.detail })),
+          attention: [...reasonsFor(r, now).map((x) => ({ reason: x.reason, detail: x.detail })), ...replyNeeded(p.id)],
         };
       });
       const waiting = latest.filter((r) => !r.returned_at).map((r) => r.submitted_at.getTime());

@@ -18,6 +18,7 @@ import { courseRoutes } from './routes/courses.ts';
 import { feedbackRoutes } from './routes/feedback.ts';
 import { progressRoutes } from './routes/progress.ts';
 import { tokenRoutes } from './routes/tokens.ts';
+import { chatRoutes } from './routes/chat.ts';
 import { feedbackTexRoutes } from './routes/feedbackTex.ts';
 import { submissionRoutes } from './routes/submissions.ts';
 import type { Storage } from './storage.ts';
@@ -90,6 +91,7 @@ export async function buildApp(deps: Deps, opts: { logger?: boolean } = {}): Pro
   await app.register(feedbackRoutes(deps));
   await app.register(progressRoutes(deps));
   await app.register(tokenRoutes(deps));
+  await app.register(chatRoutes(deps));
   await app.register(feedbackTexRoutes(deps));
 
   // Production: serve the built client, with the SPA's index for unknown paths.

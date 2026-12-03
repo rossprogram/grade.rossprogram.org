@@ -44,7 +44,7 @@ export type AttentionItem = {
   assignmentId: string;
   assignmentTitle: string;
   studentName: string;
-  submissionId: string;
+  submissionId: string | null;
 };
 
 function statusOf(r: ProgressRow): string {
@@ -212,9 +212,13 @@ export function StaffView({ d, reload }: { d: AssignmentDetail; reload: () => vo
                   {p.students.flatMap((r) =>
                     r.attention.map((x, i) => (
                       <li key={`${r.personId}-${i}`}>
-                        <Link to={`/grade/${r.submissionId}`} className="strong">
-                          {r.name}
-                        </Link>
+                        {r.submissionId ? (
+                          <Link to={`/grade/${r.submissionId}`} className="strong">
+                            {r.name}
+                          </Link>
+                        ) : (
+                          <span className="strong">{r.name}</span>
+                        )}
                         <br />
                         <span className="muted">{x.detail}</span>
                       </li>
@@ -283,7 +287,7 @@ export function AttentionList({ path, showCourse }: { path: string; showCourse?:
         <ul className="rows attention-list">
           {q.data.map((x, i) => (
             <li key={i}>
-              <Link to={`/grade/${x.submissionId}`} className="strong">
+              <Link to={x.submissionId ? `/grade/${x.submissionId}` : `/a/${x.assignmentId}`} className="strong">
                 {x.studentName}
               </Link>{' '}
               <span className="muted small">
