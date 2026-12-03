@@ -7,9 +7,10 @@ export type JobPayloads = {
   'extract-problems': { assignmentId: string };
   'split-problems': { submissionId: string };
   'message-digest': { personId: string };
+  'compile-problem-set': { assignmentId: string; sourceKey: string };
 };
 export type JobName = keyof JobPayloads;
-export const JOB_NAMES: JobName[] = ['process-submission', 'send-email', 'extract-problems', 'split-problems', 'message-digest'];
+export const JOB_NAMES: JobName[] = ['process-submission', 'send-email', 'extract-problems', 'split-problems', 'message-digest', 'compile-problem-set'];
 
 export interface Jobs {
   /** Queue a job. `key` makes it idempotent: one queued job per key. */

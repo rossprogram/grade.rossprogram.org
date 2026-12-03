@@ -97,6 +97,8 @@ export type AssignmentDetail = {
     courseTitle: string;
     macroPreamble: string;
     hasProblemSet: boolean;
+    problemSetState: 'ready' | 'compiling' | 'failed' | null;
+    hasProblemSetSource: boolean;
   };
   problems: Problem[];
   role: Role | null;

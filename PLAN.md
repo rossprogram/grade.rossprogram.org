@@ -34,7 +34,9 @@ Screen mocks: https://claude.ai/artifact/34wsMWLufDdEVcwtkvnTZ4
 
 ## Assignments
 
-- Created on one page: title, optional problem-set PDF, due date.
+- Created on one page: title, optional problem set (a PDF, or a .tex file
+  compiled to the PDF students see, with the log shown to staff if it fails),
+  due date.
 - Due date is pre-filled as the previous set plus seven days.
 - Late is a badge. Nothing ever locks.
 - When a problem-set PDF is given, Haiku extracts the problem list and the

@@ -88,14 +88,7 @@ export function StaffView({ d, reload }: { d: AssignmentDetail; reload: () => vo
           <h1 className="display xl">{a.title}</h1>
           <p className="muted">
             Due {dayTime(a.dueAt)} · {plural(d.problems.length, 'problem')}
-            {a.hasProblemSet && (
-              <>
-                {' · '}
-                <a href={`/api/assignments/${a.id}/problem-set`} target="_blank" rel="noreferrer">
-                  Problem set PDF
-                </a>
-              </>
-            )}
+            <ProblemSetStatus a={a} />
           </p>
         </div>
         <div className="row">
@@ -273,6 +266,46 @@ export function StaffView({ d, reload }: { d: AssignmentDetail; reload: () => vo
           </aside>
         </div>
       )}
+    </>
+  );
+}
+
+/** The problem set for staff: its PDF, its TeX source, or how its compile went. */
+function ProblemSetStatus({ a }: { a: AssignmentDetail['assignment'] }) {
+  const parts = [];
+  if (a.hasProblemSet) {
+    parts.push(
+      <a key="pdf" href={`/api/assignments/${a.id}/problem-set`} target="_blank" rel="noreferrer">
+        Problem set PDF
+      </a>,
+    );
+  }
+  if (a.problemSetState === 'compiling') parts.push(<span key="c">Problem set compiling…</span>);
+  if (a.problemSetState === 'failed') {
+    parts.push(
+      <span key="f" className="stuck-text">
+        Problem set didn’t compile:{' '}
+        <a href={`/api/assignments/${a.id}/problem-set/log`} target="_blank" rel="noreferrer">
+          show the log
+        </a>
+      </span>,
+    );
+  }
+  if (a.hasProblemSetSource) {
+    parts.push(
+      <a key="tex" href={`/api/assignments/${a.id}/problem-set/source`} target="_blank" rel="noreferrer">
+        .tex source
+      </a>,
+    );
+  }
+  return (
+    <>
+      {parts.map((p, i) => (
+        <span key={i}>
+          {' · '}
+          {p}
+        </span>
+      ))}
     </>
   );
 }

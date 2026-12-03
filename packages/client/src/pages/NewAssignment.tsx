@@ -73,8 +73,8 @@ export function NewAssignment() {
         </label>
         <ProblemLabels value={labels} onChange={setLabels} />
         <label className="field">
-          <span className="label">Problem set PDF (optional)</span>
-          <input type="file" accept="application/pdf,.pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+          <span className="label">Problem set: PDF or .tex (optional)</span>
+          <input type="file" accept="application/pdf,.pdf,.tex" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
         </label>
         {progress !== null && <progress value={progress} max={1} />}
         <ErrorText error={error} />

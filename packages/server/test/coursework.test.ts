@@ -76,6 +76,32 @@ describe('assignments', () => {
   });
 });
 
+describe('problem sets as TeX', () => {
+  it('uploads TeX for compiling, hidden from students until it compiles; a PDF replaces it', async () => {
+    const tex = new TextEncoder().encode('\\documentclass{article}\\begin{document}1. Prove it.\\end{document}');
+    const slot = (await inst.post(`/api/assignments/${ids.assignmentId}/problem-set/upload`, { size: tex.length, kind: 'tex' })).json();
+    expect(slot.key).toMatch(/\.tex$/);
+    expect(slot.headers['content-type']).toBe('text/x-tex');
+    await ctx.storage.put(slot.key, tex);
+    expect((await inst.post(`/api/assignments/${ids.assignmentId}/problem-set`, { key: slot.key, kind: 'pdf' })).statusCode).toBe(400); // kind must match
+    const r = await inst.post(`/api/assignments/${ids.assignmentId}/problem-set`, { key: slot.key, kind: 'tex' });
+    expect(r.json()).toEqual({ ok: true, state: 'compiling' });
+    expect(ctx.jobs.sent.at(-1)).toMatchObject({ name: 'compile-problem-set', data: { assignmentId: ids.assignmentId, sourceKey: slot.key } });
+    const a = (await inst.get(`/api/assignments/${ids.assignmentId}`)).json().assignment;
+    expect(a).toMatchObject({ hasProblemSet: false, problemSetState: 'compiling', hasProblemSetSource: true });
+    expect((await ada.get(`/api/assignments/${ids.assignmentId}/problem-set`)).statusCode).toBe(404);
+    expect((await grader.get(`/api/assignments/${ids.assignmentId}/problem-set/source`)).statusCode).toBe(302);
+    expect((await ada.get(`/api/assignments/${ids.assignmentId}/problem-set/source`)).statusCode).toBe(403);
+    expect((await grader.req('POST', `/api/assignments/${ids.assignmentId}/problem-set/upload`, { size: 10, kind: 'tex' })).statusCode).toBe(403);
+
+    const pdfSlot = (await inst.post(`/api/assignments/${ids.assignmentId}/problem-set/upload`, { size: PDF.length })).json();
+    await ctx.storage.put(pdfSlot.key, PDF);
+    expect((await inst.post(`/api/assignments/${ids.assignmentId}/problem-set`, { key: pdfSlot.key })).json().state).toBe('ready');
+    const b = (await ada.get(`/api/assignments/${ids.assignmentId}`)).json().assignment;
+    expect(b).toMatchObject({ hasProblemSet: true, problemSetState: 'ready', hasProblemSetSource: false });
+  });
+});
+
 describe('submissions', () => {
   it('accepts a PDF, numbers versions, and queues processing', async () => {
     const r1 = await submit(ada);

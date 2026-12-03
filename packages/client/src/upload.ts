@@ -35,8 +35,11 @@ export async function submitFile(assignmentId: string, file: File, onProgress: (
   return post(`/api/assignments/${assignmentId}/submissions`, { key: slot.key, kind, name: file.name });
 }
 
+/** A problem set as a PDF, or as TeX that the server compiles to one. */
 export async function uploadProblemSet(assignmentId: string, file: File, onProgress: (f: number) => void): Promise<void> {
-  const slot = await post<Slot>(`/api/assignments/${assignmentId}/problem-set/upload`, { size: file.size });
+  const kind = kindOf(file);
+  if (!kind) throw new Error('Choose a PDF or a .tex file for the problem set');
+  const slot = await post<Slot>(`/api/assignments/${assignmentId}/problem-set/upload`, { size: file.size, kind });
   await putFile(slot, file, onProgress);
-  await post(`/api/assignments/${assignmentId}/problem-set`, { key: slot.key });
+  await post(`/api/assignments/${assignmentId}/problem-set`, { key: slot.key, kind });
 }

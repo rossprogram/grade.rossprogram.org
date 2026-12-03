@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { one } from '@grade/server/db.ts';
 import { login, seed, setup, type Ctx } from '../../server/test/helpers.ts';
 import { makeSamplePdf } from '../../client/src/samplePdf.ts';
+import { compileProblemSet } from '../src/compileProblemSet.ts';
 import { processSubmission } from '../src/processSubmission.ts';
 import type { CompileResult, TexCompiler } from '../src/texCompiler.ts';
 
@@ -79,5 +80,56 @@ describe('TeX submissions', () => {
     const id = await texSubmission();
     await expect(processSubmission({ db: ctx.db, storage: ctx.storage, tex: fake(new Error('Lambda throttled')) }, id)).rejects.toThrow('throttled');
     expect((await state(id))!.processing_state).toBe('pending');
+  });
+});
+
+describe('TeX problem sets', () => {
+  async function texProblemSet() {
+    const key = `courses/c/assignments/${ids.assignmentId}/problem-set/ps-${++n}.tex`;
+    await ctx.storage.put(key, new TextEncoder().encode('\\documentclass{article}\\begin{document}1. Prove it.\\end{document}'));
+    await ctx.db.query(`update assignment set problem_set_source_key = $2, problem_set_state = 'compiling', problem_set_key = null where id = $1`, [ids.assignmentId, key]);
+    return key;
+  }
+  const ps = () =>
+    one<{ problem_set_key: string | null; problem_set_state: string; problem_set_log_key: string | null }>(
+      ctx.db,
+      'select problem_set_key, problem_set_state, problem_set_log_key from assignment where id = $1',
+      [ids.assignmentId],
+    );
+  const deps = (tex: TexCompiler | null) => ({ db: ctx.db, storage: ctx.storage, tex });
+
+  it('publishes the compiled PDF and keeps the log', async () => {
+    const key = await texProblemSet();
+    const r = await compileProblemSet(deps(fake({ ok: true, pdf: makeSamplePdf(1), log: 'ok', engine: 'pdflatex' })), ids.assignmentId, key);
+    expect(r).toBe('ready');
+    const s = (await ps())!;
+    expect(s.problem_set_state).toBe('ready');
+    expect(s.problem_set_key).toBe(key.replace(/\.tex$/, '.pdf'));
+    expect(await ctx.storage.head(s.problem_set_key!)).not.toBeNull();
+    expect(new TextDecoder().decode(await ctx.storage.getBytes(s.problem_set_log_key!))).toBe('ok');
+  });
+
+  it('marks a failed compile, with no PDF for students', async () => {
+    const key = await texProblemSet();
+    expect(await compileProblemSet(deps(fake({ ok: false, log: '! Missing $ inserted.', engine: 'pdflatex' })), ids.assignmentId, key)).toBe('failed');
+    expect(await ps()).toMatchObject({ problem_set_state: 'failed', problem_set_key: null });
+    const inst = await login(ctx, 'inst@x.test');
+    const log = await inst.get(`/api/assignments/${ids.assignmentId}/problem-set/log`);
+    expect(log.body).toContain('Missing $ inserted');
+    expect((await inst.get(`/api/assignments/${ids.assignmentId}/problem-set`)).statusCode).toBe(404);
+  });
+
+  it('drops the result when a newer upload has replaced the source', async () => {
+    const old = await texProblemSet();
+    const newer = await texProblemSet();
+    expect(await compileProblemSet(deps(fake({ ok: true, pdf: makeSamplePdf(1), log: '', engine: 'pdflatex' })), ids.assignmentId, old)).toBe('skipped');
+    expect(await ps()).toMatchObject({ problem_set_state: 'compiling', problem_set_key: null });
+    expect(newer).not.toBe(old);
+  });
+
+  it('waits when no compiler is configured', async () => {
+    const key = await texProblemSet();
+    expect(await compileProblemSet(deps(null), ids.assignmentId, key)).toBe('skipped');
+    expect((await ps())!.problem_set_state).toBe('compiling');
   });
 });

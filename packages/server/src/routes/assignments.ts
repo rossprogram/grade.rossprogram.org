@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { accessOf, authOf, isStaff, requireInstructor } from '../access.ts';
+import { accessOf, authOf, isStaff, requireInstructor, requireStaff } from '../access.ts';
 import type { Deps } from '../app.ts';
 import { many, one, tx, type Client } from '../db.ts';
 import { badRequest, notFound, parse } from '../http.ts';
-import { looksLikePdf } from '../files.ts';
+import { looksLikePdf, looksLikeText } from '../files.ts';
 
 const Labels = z.array(z.string().trim().min(1).max(20)).max(100);
 const CreateBody = z.object({
@@ -20,8 +20,9 @@ const PatchBody = z.object({
   /** Drop a proposed problem list without using it. */
   dismissProposal: z.literal(true).optional(),
 });
-const SlotBody = z.object({ size: z.number().int().positive() });
-const KeyBody = z.object({ key: z.string().max(500) });
+const PsKind = z.enum(['pdf', 'tex']).default('pdf');
+const SlotBody = z.object({ size: z.number().int().positive(), kind: PsKind });
+const KeyBody = z.object({ key: z.string().max(500), kind: PsKind });
 
 /** Fields of a submission row as the client sees them. */
 export const SUBMISSION_COLUMNS = `s.id, s.version, s.source_kind as "sourceKind", s.original_name as "originalName",
@@ -112,7 +113,8 @@ export function assignmentRoutes({ db, storage, config, jobs }: Deps) {
       const assignment = await one(
         db,
         `select a.id, a.title, a.due_at as "dueAt", a.course_id as "courseId", c.title as "courseTitle",
-                c.macro_preamble as "macroPreamble", a.problem_set_key is not null as "hasProblemSet"
+                c.macro_preamble as "macroPreamble", a.problem_set_key is not null as "hasProblemSet",
+                a.problem_set_state as "problemSetState", a.problem_set_source_key is not null as "hasProblemSetSource"
            from assignment a join course c on c.id = a.course_id where a.id = $1`,
         [assignmentId],
       );
@@ -166,29 +168,74 @@ export function assignmentRoutes({ db, storage, config, jobs }: Deps) {
       return { ok: true };
     });
 
-    // The optional problem-set PDF: upload slot, confirm, download.
+    // The optional problem set, as a PDF or as TeX compiled to one: upload slot, confirm, download.
     app.post('/api/assignments/:assignmentId/problem-set/upload', async (req) => {
       const a = requireInstructor(req);
-      const { size } = parse(SlotBody, req.body);
-      if (size > config.maxUploadBytes) throw badRequest('File is too large');
+      const { size, kind } = parse(SlotBody, req.body);
+      if (size > (kind === 'tex' ? config.maxTexBytes : config.maxUploadBytes)) throw badRequest('File is too large');
       const { assignmentId } = req.params as { assignmentId: string };
-      const key = `courses/${a.courseId}/assignments/${assignmentId}/problem-set/${randomUUID()}.pdf`;
-      const url = await storage.presignPut(key, { contentType: 'application/pdf', contentLength: size });
-      return { key, url, headers: { 'content-type': 'application/pdf' } };
+      const key = `courses/${a.courseId}/assignments/${assignmentId}/problem-set/${randomUUID()}.${kind}`;
+      const contentType = kind === 'tex' ? 'text/x-tex' : 'application/pdf';
+      const url = await storage.presignPut(key, { contentType, contentLength: size });
+      return { key, url, headers: { 'content-type': contentType } };
     });
 
     app.post('/api/assignments/:assignmentId/problem-set', async (req) => {
       const a = requireInstructor(req);
       const { assignmentId } = req.params as { assignmentId: string };
-      const { key } = parse(KeyBody, req.body);
-      if (!key.startsWith(`courses/${a.courseId}/assignments/${assignmentId}/problem-set/`)) throw badRequest('Bad key');
+      const { key, kind } = parse(KeyBody, req.body);
+      if (!key.startsWith(`courses/${a.courseId}/assignments/${assignmentId}/problem-set/`) || !key.endsWith(`.${kind}`)) {
+        throw badRequest('Bad key');
+      }
       if (!(await storage.head(key))) throw badRequest('Upload not found');
-      if (!looksLikePdf(await storage.readRange(key, 0, 1023))) throw badRequest('That file is not a PDF');
-      await db.query('update assignment set problem_set_key = $2, proposed_problems = null where id = $1', [assignmentId, key]);
+      const head = await storage.readRange(key, 0, 8191);
+      if (kind === 'tex') {
+        if (!looksLikeText(head)) throw badRequest('That file is not TeX source');
+        // Students see no problem set until it compiles (compile-problem-set in the worker).
+        await db.query(
+          `update assignment set problem_set_source_key = $2, problem_set_key = null, problem_set_state = 'compiling',
+                  problem_set_log_key = null, proposed_problems = null where id = $1`,
+          [assignmentId, key],
+        );
+        await jobs.send('compile-problem-set', { assignmentId, sourceKey: key }, { key: `compile-ps:${key}` });
+        return { ok: true, state: 'compiling' };
+      }
+      if (!looksLikePdf(head)) throw badRequest('That file is not a PDF');
+      await db.query(
+        `update assignment set problem_set_key = $2, problem_set_source_key = null, problem_set_state = 'ready',
+                problem_set_log_key = null, proposed_problems = null where id = $1`,
+        [assignmentId, key],
+      );
       // With AI on, propose the problem list from the PDF for the instructor to confirm.
       const ai = await one<{ ai_enabled: boolean }>(db, 'select ai_enabled from course where id = $1', [a.courseId]);
       if (ai?.ai_enabled) await jobs.send('extract-problems', { assignmentId }, { key: `extract:${assignmentId}:${key}` });
-      return { ok: true };
+      return { ok: true, state: 'ready' };
+    });
+
+    /** Staff: the TeX source of a compiled problem set, and the log of its last compile. */
+    app.get('/api/assignments/:assignmentId/problem-set/source', async (req, reply) => {
+      requireStaff(req);
+      const { assignmentId } = req.params as { assignmentId: string };
+      const row = await one<{ problem_set_source_key: string | null; title: string }>(
+        db,
+        'select problem_set_source_key, title from assignment where id = $1',
+        [assignmentId],
+      );
+      if (!row?.problem_set_source_key) throw notFound();
+      return reply.redirect(
+        await storage.presignGet(row.problem_set_source_key, { filename: `${row.title}.tex`, contentType: 'text/plain; charset=utf-8' }),
+      );
+    });
+
+    app.get('/api/assignments/:assignmentId/problem-set/log', async (req, reply) => {
+      requireStaff(req);
+      const { assignmentId } = req.params as { assignmentId: string };
+      const row = await one<{ problem_set_log_key: string | null }>(db, 'select problem_set_log_key from assignment where id = $1', [
+        assignmentId,
+      ]);
+      if (!row?.problem_set_log_key) throw notFound();
+      reply.type('text/plain; charset=utf-8');
+      return Buffer.from(await storage.getBytes(row.problem_set_log_key));
     });
 
     app.get('/api/assignments/:assignmentId/problem-set', async (req, reply) => {

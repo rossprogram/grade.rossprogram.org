@@ -8,6 +8,7 @@ import { migrate } from '@grade/server/migrate.ts';
 import { S3Storage } from '@grade/server/storage.ts';
 import Anthropic from '@anthropic-ai/sdk';
 import { AnthropicProblemModel, type ProblemModel } from './ai/model.ts';
+import { compileProblemSet } from './compileProblemSet.ts';
 import { extractProblems } from './extractProblems.ts';
 import { processSubmission } from './processSubmission.ts';
 import { splitProblems } from './splitProblems.ts';
@@ -40,6 +41,13 @@ await boss.work<JobPayloads['process-submission']>('process-submission', { batch
   if ((await processSubmission({ db, storage, tex }, id)) === 'ready') {
     await boss.send('split-problems', { submissionId: id }, { singletonKey: id });
   }
+});
+
+await boss.work<JobPayloads['compile-problem-set']>('compile-problem-set', { batchSize: 1 }, async ([job]) => {
+  const { assignmentId, sourceKey } = job!.data;
+  const result = await compileProblemSet({ db, storage, tex }, assignmentId, sourceKey);
+  console.log(`compile-problem-set ${assignmentId}: ${result}`);
+  if (result === 'ready') await boss.send('extract-problems', { assignmentId }, { singletonKey: `extract:${assignmentId}:${sourceKey}` });
 });
 
 await boss.work<JobPayloads['send-email']>('send-email', { batchSize: 1 }, async ([job]) => {

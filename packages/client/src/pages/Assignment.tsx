@@ -16,9 +16,10 @@ export function Assignment() {
   const d = q.data;
 
   // Poll while a fresh upload is being processed.
-  const pending = d && [...(d.versions ?? []), ...(d.students ?? []).map((s) => s.latest)].some(
-    (s) => s?.processingState === 'pending' && s.sourceKind === 'pdf',
-  );
+  const pending =
+    d &&
+    (d.assignment.problemSetState === 'compiling' ||
+      [...(d.versions ?? []), ...(d.students ?? []).map((s) => s.latest)].some((s) => s?.processingState === 'pending'));
   useEffect(() => {
     if (!pending) return;
     const t = setInterval(q.reload, 1500);
