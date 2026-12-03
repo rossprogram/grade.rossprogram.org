@@ -31,6 +31,8 @@ const Env = z.object({
   SES_REGION: z.string().default('us-east-1'),
 
   MAX_UPLOAD_MB: z.coerce.number().positive().default(50),
+  /** Sign-in code requests per IP per 15 minutes (verify attempts get twice this). */
+  AUTH_REQUESTS_PER_IP: z.coerce.number().int().positive().optional(),
   /** TeX compilation (§5.3): 'lambda' in production, 'local' for the image under Docker, 'none' to leave .tex pending. */
   TEX_COMPILER: z.enum(['lambda', 'local', 'none']).optional(),
   TEX_LAMBDA_FUNCTION: z.string().default('grade-tex'),
@@ -84,6 +86,8 @@ export function loadConfig(env?: NodeJS.ProcessEnv) {
       sesRegion: e.SES_REGION,
     },
     maxUploadBytes: Math.round(e.MAX_UPLOAD_MB * 1024 * 1024),
+    // Development signs in far more often from one address (the e2e tests).
+    authRequestsPerIp: e.AUTH_REQUESTS_PER_IP ?? (production ? 20 : 1000),
     maxTexBytes: 2 * 1024 * 1024,
     splitModel: e.SPLIT_MODEL,
     tex: {

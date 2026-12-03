@@ -59,7 +59,9 @@ export class RecordingJobs implements Jobs {
 const BASE_URL = process.env.TEST_DATABASE_URL ?? 'postgres://grade:grade@127.0.0.1:54329/grade';
 
 /** A fresh database, migrated, with the app wired to in-memory storage, mail and jobs. */
-export async function setup(opts: { onRoute?: Parameters<typeof buildApp>[1] extends infer O ? O extends { onRoute?: infer R } ? R : never : never } = {}) {
+export async function setup(
+  opts: { onRoute?: Parameters<typeof buildApp>[1] extends infer O ? O extends { onRoute?: infer R } ? R : never : never; env?: Record<string, string> } = {},
+) {
   const name = `grade_test_${randomBytes(4).toString('hex')}`;
   const admin = new pg.Pool({ connectionString: BASE_URL, max: 1 });
   await admin.query(`create database ${name}`);
@@ -70,7 +72,7 @@ export async function setup(opts: { onRoute?: Parameters<typeof buildApp>[1] ext
   const storage = new MemoryStorage();
   const mailer = new RecordingMailer();
   const jobs = new RecordingJobs();
-  const config = loadConfig({ DATABASE_URL: url.toString(), NODE_ENV: 'test', MAX_UPLOAD_MB: '1' });
+  const config = loadConfig({ DATABASE_URL: url.toString(), NODE_ENV: 'test', MAX_UPLOAD_MB: '1', ...opts.env });
   const layers = new LayerHost(db);
   const app = await buildApp({ config, db, storage, mailer, jobs, layers }, { onRoute: opts.onRoute });
   return {

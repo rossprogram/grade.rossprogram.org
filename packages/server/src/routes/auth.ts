@@ -25,8 +25,8 @@ const VerifyBody = z.object({ email: z.string().max(320), code: z.string().regex
 const WRONG_CODE = 'That code is wrong or has expired. Request a new one.';
 
 export function authRoutes({ db, config, mailer, layers }: Deps) {
-  const requestLimit = new RateLimiter(20, CODE_WINDOW_MS);
-  const verifyLimit = new RateLimiter(40, CODE_WINDOW_MS);
+  const requestLimit = new RateLimiter(config.authRequestsPerIp, CODE_WINDOW_MS);
+  const verifyLimit = new RateLimiter(2 * config.authRequestsPerIp, CODE_WINDOW_MS);
 
   return async (app: FastifyInstance) => {
     /**
